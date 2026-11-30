@@ -29,6 +29,7 @@
 #include <set>
 #include <utility>
 
+#include "ClkInfo.hh"
 #include "Debug.hh"
 #include "Delay.hh"
 #include "Error.hh"
@@ -542,8 +543,14 @@ PathEnumFaninVisitor::visitFromToPath(const Pin *,
                        from_vertex, arc, edge, false, from_path->minMax(this),
                        from_path->dcalcAnalysisPtIndex(this), from_path->sdc(this)),
                    this));
-    if (path_enum_->bounded_)
+    if (path_enum_->bounded_) {
       path_enum_->saw_branch_ = true;
+      if (before_div_->isClock(this)) {
+        // Replaying a launch clock diversion requires clock-specific delay and latency.
+        path_enum_->incomplete_ = true;
+        return false;
+      }
+    }
     PathEnd *div_end;
     Path *after_div_copy;
     // Make the diverted path end to check slack with from_path crpr.
@@ -697,10 +704,12 @@ PathEnum::makeDiversions(PathEnd *path_end,
     // While visiting the fanins the fanin_visitor finds the
     // previous path and arc as well as diversions.
     fanin_visitor.visitFaninPathsThru(path, prev_path->vertex(this), prev_arc);
-    // Do not enumerate beyond latch D to Q edges.
-    // This breaks latch loop paths.
+    // Stop at latch feedback and launch edges. A bounded query also checks
+    // for alternate arrivals on a propagated launch clock.
     const TimingRole *prev_role = prev_arc->role();
-    if (prev_role == TimingRole::latchDtoQ() || prev_role == TimingRole::regClkToQ())
+    if (prev_role == TimingRole::latchDtoQ()
+        || (prev_role == TimingRole::regClkToQ()
+            && !(bounded_ && prev_path->clkInfo(this)->isPropagated())))
       break;
     path = prev_path;
     prev_path = path->prevPath();

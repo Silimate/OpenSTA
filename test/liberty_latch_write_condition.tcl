@@ -83,7 +83,16 @@ puts $f [format {library (mux) {
       direction : output; function : "(!X !Y A) | (X !Y B) | (Y C)"; %s
     }
   }
-}} $mux_arcs]
+  cell (LAUNCH) {
+    ff (IQ, IQN) { clocked_on : "CK"; next_state : "D"; }
+    pin (CK) { direction : input; clock : true; } pin (D) { direction : input; }
+    pin (Q) { direction : output; function : "IQ"; %s }
+  }
+  cell (CLOCK_BUFFER) {
+    pin (A) { direction : input; }
+    pin (Z) { direction : output; function : "A"; %s }
+  }
+}} $mux_arcs [output_arc CK rising_edge non_unate "" 60] [output_arc A combinational positive_unate "" 700]]
 close $f
 read_liberty $lib
 read_verilog liberty_latch_write_condition.v
@@ -234,3 +243,28 @@ foreach {delay clocks arrival} {500 {} {}  60 c0 529.8} {
   unset_case_analysis [get_ports x]
   check_mux {c0 c1} 551 A
 }
+
+# A propagated launch clock can reconverge before a flop's CK pin.
+set ::sta_crpr_enabled 0
+create_clock -name launch -period 1000 [get_ports launch]
+set_propagated_clock [get_clocks launch]
+create_clock -name c0 -period 1000 -waveform {300 650} [get_ports cp0]
+set_case_analysis 0 [get_ports {cp1 s1 y}]
+set_case_analysis 1 [get_ports s0]
+set_output_delay 0 -clock ref [get_ports {q_ckmux q_ckbuf}]
+
+# Forced B reaches CK at 350 ps and D at 410 ps. C reaches D at 760 ps.
+set_case_analysis 1 [get_ports x]
+check_paths ckmux_latch/D q_ckmux c0 429.8
+set_case_analysis 1 [get_ports y]
+check_paths ckmux_latch/D q_ckmux {} {}
+unset_case_analysis [get_ports {x y}]
+# With an unresolved clock mux, retain a safe upper bound on the legal B path.
+set write [lindex [find_timing_paths -through [get_pins ckmux_latch/D] -to [get_ports q_ckmux]] 0]
+if {$write eq "" || [$write data_arrival_time] < 429.79e-12} {
+  error "the unforced launch clock lost the legal 429.8 ps write"
+}
+# A single clock buffer at 700 ps has no hidden legal launch.
+check_paths ckbuf_latch/D q_ckbuf {} {}
+set_assigned_delay -cell -from [get_pins ckbuf/A] -to [get_pins ckbuf/Z] 350
+check_paths ckbuf_latch/D q_ckbuf c0 429.8
