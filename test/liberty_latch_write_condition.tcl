@@ -64,6 +64,28 @@ foreach {instance form first second} {
   read_liberty $lib
 }
 
+# Three paths share a launch tag and reconverge before the latch data pin.
+set lib [make_result_file liberty_latch_write_condition.mux.lib]
+set f [open $lib w]
+set mux_arcs ""
+foreach {pin when delay} {A {!X&!Y} 50 B {X&!Y} 350 C Y 700} {
+  append mux_arcs [output_arc $pin combinational positive_unate $when $delay]
+}
+puts $f [format {library (mux) {
+  delay_model : table_lookup; time_unit : "1ps";
+  voltage_unit : "1V"; current_unit : "1mA";
+  capacitive_load_unit (1, ff); pulling_resistance_unit : "1kohm";
+  cell (MUX3) {
+    pin (A) { direction : input; } pin (B) { direction : input; }
+    pin (C) { direction : input; } pin (X) { direction : input; }
+    pin (Y) { direction : input; }
+    pin (Z) {
+      direction : output; function : "(!X !Y A) | (X !Y B) | (Y C)"; %s
+    }
+  }
+}} $mux_arcs]
+close $f
+read_liberty $lib
 read_verilog liberty_latch_write_condition.v
 link_design top
 create_clock -name c0 -period 1000 -waveform {0 650} [get_ports cp0]
@@ -149,4 +171,66 @@ foreach late {800 1000} {
   set_clock_latency -source -late $late [get_clocks c1]
   set_input_delay 550 -clock ref [get_ports d]
   check_paths table_01/D q_table_01 c0 650 c0
+}
+
+# Only the middle mux arm arrives during the selected word's transparent window.
+create_clock -name c0 -period 1000 -waveform {300 650} [get_ports cp0]
+set_case_analysis 1 [get_ports s0]
+set_case_analysis 0 [get_ports s1]
+set_input_delay 100 -clock ref [get_ports d]
+
+# Compare the maximum real write for each launch clock and its mux-arm predecessor.
+proc check_mux {clocks expected arm} {
+  set worst {}
+  foreach path [find_timing_paths -to [get_ports q_mux] -group_path_count 12 -endpoint_path_count 12] {
+    set pins [lmap pin [[$path path] pins] {get_full_name $pin}]
+    if {"mux_latch/D" ni $pins} { continue }
+    set clock [get_property $path startpoint_clock]
+    set arrival [expr {[$path data_arrival_time] * 1e12}]
+    if {![dict exists $worst $clock] || $arrival > [lindex [dict get $worst $clock] 0]} {
+      dict set worst $clock [list $arrival $pins]
+    }
+  }
+  if {[lsort [dict keys $worst]] ne $clocks} { error "expected mux clocks {$clocks}, got $worst" }
+  dict for {clock result} $worst {
+    lassign $result arrival pins
+    if {abs($arrival - $expected) > 0.01 || "select3/$arm" ni $pins} {
+      error "$clock: expected arm $arm at $expected ps, got $arrival ps through $pins"
+    }
+  }
+}
+
+# Force the middle arm, then remove the constraints and check it still reaches Q.
+set_case_analysis 1 [get_ports x]
+set_case_analysis 0 [get_ports y]
+check_mux c0 469.8 B
+unset_case_analysis [get_ports {x y}]
+check_mux c0 469.8 B
+
+# A and C keep the extrema at 150 and 800 ps throughout these updates.
+set_assigned_delay -cell -from [get_pins select3/B] -to [get_pins select3/Z] 410
+check_mux c0 529.8 B
+set_case_analysis 0 [get_ports x]
+check_mux {} {} {}
+unset_case_analysis [get_ports x]
+check_mux c0 529.8 B
+
+# With both words selected, the 451 ps arm gets the 100 ps both-open arc.
+create_clock -name c0 -period 1000 -waveform {0 650} [get_ports cp0]
+create_clock -name c1 -period 1000 -waveform {400 500} [get_ports cp1]
+set_clock_latency -source -late 0 [get_clocks c1]
+set_case_analysis 1 [get_ports {s0 s1}]
+set_case_analysis 0 [get_ports y]
+set_input_delay 450 -clock ref [get_ports d]
+set_assigned_delay -cell -from [get_pins select3/A] -to [get_pins select3/Z] 1
+set_case_analysis 0 [get_ports x]
+check_mux {c0 c1} 551 A
+
+# B arrives at 950 ps (both closed) or 510 ps (c0 only, 19.8 ps arc).
+foreach {delay clocks arrival} {500 {} {}  60 c0 529.8} {
+  set_assigned_delay -cell -from [get_pins select3/B] -to [get_pins select3/Z] $delay
+  set_case_analysis 1 [get_ports x]
+  check_mux $clocks $arrival B
+  unset_case_analysis [get_ports x]
+  check_mux {c0 c1} 551 A
 }

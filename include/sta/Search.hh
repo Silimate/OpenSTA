@@ -25,7 +25,9 @@
 #pragma once
 
 #include <atomic>
+#include <memory>
 #include <mutex>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -51,6 +53,7 @@ class SearchPred;
 class SearchThru;
 class SearchAdj;
 class ClkInfoLess;
+class LatchEnable;
 class PathEndVisitor;
 class ArrivalVisitor;
 class RequiredVisitor;
@@ -412,6 +415,10 @@ public:
   void deletePaths(Vertex *vertex);
   void deleteTagGroup(TagGroup *group);
   void saveEnumPath(Path *path);
+  void saveLatchWitness(Vertex *owner, std::unique_ptr<Path> path);
+  bool hasLatchPathQueries() const { return latch_path_queries_; }
+  void queriedLatchPaths() { latch_path_queries_ = true; }
+  void invalidateLatchPathQueries();
   bool isSrchRoot(Vertex *vertex,
                   const Mode *mode) const;
   DelaysWrtClks arrivalsWrtClks(Vertex *vertex,
@@ -681,6 +688,10 @@ protected:
   CheckCrpr *check_crpr_;
 
 private:
+  std::unordered_map<Vertex *, std::vector<std::unique_ptr<Path>>> latch_witnesses_;
+  void markArrivalInvalid(Vertex *vertex);
+  std::atomic<bool> latch_path_queries_{false};
+  std::atomic<bool> latch_paths_dirty_{false};
   friend class DbSearchReader;
   friend class DbSearchWriter;
 };
@@ -770,6 +781,9 @@ protected:
                              const RiseFall *to_rf,
                              const MinMax *min_max);
 
+  Path *latchDataPath(Path *latest, TimingArc *arc, Edge *edge, const LatchEnable &word,
+                      Tag *&tag, ArcDelay &delay, Arrival &arrival);
+  bool enumerating_latch_inputs_{false};
   SearchPred *pred_;
   TagSet *tag_cache_;
 };

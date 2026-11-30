@@ -34,6 +34,7 @@
 #include "Error.hh"
 #include "Graph.hh"
 #include "GraphClass.hh"
+#include "Liberty.hh"
 #include "Mode.hh"
 #include "Network.hh"
 #include "Path.hh"
@@ -130,6 +131,58 @@ PathEnum::PathEnum(size_t group_path_count,
 }
 
 void
+PathEnum::boundLatchQuery(size_t work)
+{
+  query_work_ = work;
+  bounded_ = true;
+}
+
+bool
+PathEnum::takeQueryStep()
+{
+  if (!bounded_)
+    return true;
+  if (query_work_ == 0 || incomplete_) {
+    incomplete_ = true;
+    return false;
+  }
+  --query_work_;
+  return true;
+}
+
+Path *
+PathEnum::retain(Path *path, Vertex *owner)
+{
+  if (owner) {
+    VertexPathIterator paths(owner, search_);
+    while (paths.hasNext()) {
+      Path *saved = paths.next()->prevPath();
+      if (!saved || !saved->isEnum())
+        continue;
+      Path *p = path, *q = saved;
+      while (p && q && p != q && p->isEnum() && q->isEnum()
+             && p->tag(this) == q->tag(this) && p->vertexId(this) == q->vertexId(this)
+             && p->prevEdge(this) == q->prevEdge(this) && p->prevArc(this) == q->prevArc(this)
+             && p->arrival().mean() == q->arrival().mean()) {
+        p = p->prevPath();
+        q = q->prevPath();
+      }
+      if (p == q)
+        return saved;
+    }
+  }
+  // Only the chosen predecessor chain survives this query.
+  std::unordered_set<Path *> chain;
+  for (Path *p = path; p && p->isEnum(); p = p->prevPath())
+    if (!chain.insert(p).second)
+      break;
+  for (auto &node : candidates_)
+    if (chain.contains(node.get()))
+      search_->saveLatchWitness(owner, std::move(node));
+  return path;
+}
+
+void
 PathEnum::insert(PathEnd *path_end)
 {
   debugPrint(debug_, "path_enum", 1, "insert {}",
@@ -199,7 +252,8 @@ PathEnum::findNext()
     if (path_counts_[vertex] <= endpoint_path_count_) {
       // Add diversions for all arcs converging on the path up to the
       // diversion.
-      makeDiversions(path_end, div->divPath());
+      if (div->divPath())
+        makeDiversions(path_end, div->divPath());
       // Caller owns the path end now, so don't delete it.
       next_ = path_end;
       delete div;
@@ -240,13 +294,15 @@ using VertexEdge = std::pair<const Vertex *, const RiseFall *>;
 class EnumPred : public EvalPred
 {
 public:
-  EnumPred(const StaState *sta);
+  EnumPred(const StaState *sta, bool query);
   bool searchThru(Edge *edge,
                   const Mode *mode) const override;
+private:
+  bool query_;
 };
 
-EnumPred::EnumPred(const StaState *sta) :
-  EvalPred(sta)
+EnumPred::EnumPred(const StaState *sta, bool query) :
+  EvalPred(sta), query_(query)
 {
 }
 
@@ -256,7 +312,7 @@ EnumPred::searchThru(Edge *edge,
 {
   // Do not enum paths across disabled loop edges.
   return EvalPred::searchThru(edge, mode)
-    && !edge->isDisabledLoop();
+    && (query_ || !edge->isDisabledLoop());
 }
 
 class PathEnumFaninVisitor : public PathVisitor
@@ -332,7 +388,7 @@ PathEnumFaninVisitor::PathEnumFaninVisitor(PathEnd *path_end,
                                            bool unique_pins,
                                            bool unique_edges,
                                            PathEnum *path_enum) :
-  PathVisitor(new EnumPred(path_enum), false, path_enum),
+  PathVisitor(new EnumPred(path_enum, path_enum->bounded_), false, path_enum),
   path_end_(path_end),
   before_div_(before_div),
   unique_pins_(unique_pins),
@@ -347,6 +403,7 @@ PathEnumFaninVisitor::PathEnumFaninVisitor(PathEnd *path_end,
   before_div_arrival_(before_div_->arrival()),
   crpr_active_(crprActive(path_end->path()->mode(this)))
 {
+  enumerating_latch_inputs_ = path_enum_->bounded_;
 }
 
 PathEnumFaninVisitor::PathEnumFaninVisitor(const PathEnumFaninVisitor &visitor) :
@@ -399,11 +456,18 @@ PathEnumFaninVisitor::visitEdge(const Pin *from_pin,
                                 const Pin *to_pin,
                                 Vertex *to_vertex)
 {
+  if (!path_enum_->takeQueryStep())
+    return false;
+  if (path_enum_->bounded_ && !edge->role()->isLatchDtoQ()
+      && edge != before_div_->prevEdge(this))
+    path_enum_->saw_branch_ = true;
   TagGroup *from_tag_group = search_->tagGroup(from_vertex);
   if (from_tag_group) {
     TimingArcSet *arc_set = edge->timingArcSet();
     VertexPathIterator from_iter(from_vertex, scene_, min_max_, nullptr, search_);
     while (from_iter.hasNext()) {
+      if (!path_enum_->takeQueryStep())
+        return false;
       Path *from_path = from_iter.next();
       const Mode *mode = from_path->mode(this);
       const Sdc *sdc = mode->sdc();
@@ -448,6 +512,11 @@ PathEnumFaninVisitor::visitFromToPath(const Pin *,
                                       Arrival &to_arrival,
                                       const MinMax *)
 {
+  if (path_enum_->bounded_ && (edge->role()->isLatchDtoQ() || edge->isDisabledLoop())
+      && Tag::match(to_tag, before_div_tag_, true, this)) {
+    path_enum_->incomplete_ = true;
+    return false;
+  }
     debugPrint(debug_, "path_enum", 3, "visit fanin {} -> {} {} {}",
                from_path->to_string(this),
                to_vertex->to_string(this), to_rf->shortName(),
@@ -460,10 +529,11 @@ PathEnumFaninVisitor::visitFromToPath(const Pin *,
   if ((!unique_pins_ || from_vertex != prev_vertex_)
       && (!unique_edges_ || from_vertex != prev_vertex_
           || from_rf != prev_arc_->fromEdge()->asRiseFall())
-      && arc != prev_arc_
-      && Tag::matchNoCrpr(to_tag, before_div_tag_)
+      && (arc != prev_arc_ || (path_enum_->bounded_ && edge != before_div_->prevEdge(this)))
+      && (path_enum_->bounded_ ? Tag::match(to_tag, before_div_tag_, true, this)
+                              : Tag::matchNoCrpr(to_tag, before_div_tag_))
       // Ignore paths that only differ by crpr from same vertex/edge.
-      && (!crpr_active_ || !visited_fanins_.contains({from_vertex, arc}))) {
+      && (!crpr_active_ || path_enum_->bounded_ || !visited_fanins_.contains({from_vertex, arc}))) {
     debugPrint(debug_, "path_enum", 3, "visit fanin {} -> {} {} {}",
                from_path->to_string(this),
                to_vertex->to_string(this), to_rf->shortName(),
@@ -472,12 +542,22 @@ PathEnumFaninVisitor::visitFromToPath(const Pin *,
                        from_vertex, arc, edge, false, from_path->minMax(this),
                        from_path->dcalcAnalysisPtIndex(this), from_path->sdc(this)),
                    this));
+    if (path_enum_->bounded_)
+      path_enum_->saw_branch_ = true;
     PathEnd *div_end;
     Path *after_div_copy;
     // Make the diverted path end to check slack with from_path crpr.
     makeDivertedPathEnd(from_path, edge, arc, to_tag, to_arrival, div_end, after_div_copy);
+    if (!div_end)
+      return false;
     reportDiversion(from_path, to_arrival);
-    Diversion *div = new Diversion(div_end, after_div_copy);
+    bool guarded = false;
+    if (arc->role()->isLatchDtoQ()) {
+      auto *set = edge->timingArcSet();
+      const auto &words = set->libertyCell()->latchEnables(set);
+      guarded = std::ranges::any_of(words, [](const auto &word) { return word.writeGuard(); });
+    }
+    Diversion *div = new Diversion(div_end, guarded ? nullptr : after_div_copy);
     if (unique_edges_)
       insertUniqueEdgeDiv(div);
     else
@@ -535,6 +615,10 @@ PathEnumFaninVisitor::makeDivertedPathEnd(Path *after_div,
   Path *div_path;
   path_enum_->makeDivertedPath(path_end_->path(), before_div_, after_div, div_edge,
                                div_arc, to_tag, to_arrival, div_path, after_div_copy);
+  if (!div_path) {
+    div_end = nullptr;
+    return;
+  }
   div_end = path_end_->copy();
   div_end->setPath(div_path);
 }
@@ -608,7 +692,7 @@ PathEnum::makeDiversions(PathEnd *path_end,
   TimingArc *prev_arc = path->prevArc(this);
   PathEnumFaninVisitor fanin_visitor(path_end, path, unique_pins_, unique_edges_,
                                      this);
-  while (prev_path) {
+  while (prev_path && takeQueryStep()) {
     // Fanin visitor does all the work.
     // While visiting the fanins the fanin_visitor finds the
     // previous path and arc as well as diversions.
@@ -644,12 +728,19 @@ PathEnum::makeDivertedPath(Path *path,
   bool first = true;
   Path *prev_copy = nullptr;
   while (p) {
+    if (!takeQueryStep()) {
+      div_path = nullptr;
+      return;
+    }
     // prev_path made in next pass.
     Path *copy = new Path(p->vertex(this), p->tag(this), p->arrival(),
                           // Replaced on next pass.
                           p->prevPath(), p->prevEdge(this), p->prevArc(this),
                           true, this);
-    search_->saveEnumPath(copy);
+    if (bounded_)
+      candidates_.emplace_back(copy);
+    else
+      search_->saveEnumPath(copy);
     if (prev_copy)
       prev_copy->setPrevPath(copy);
     copies.push_back(copy);

@@ -1332,7 +1332,9 @@ writeStaDb(std::string_view filename,
   // most likely to be absent: the graph exists as soon as anything
   // levelizes, long before a search has run.
   bool has_search = has_graph && sta->search()
-    && sta->search()->arrivalsValid();
+    && sta->search()->arrivalsValid()
+    // A saved tag cannot identify an alternate arrival at a latch input.
+    && !sta->search()->hasLatchPathQueries();
   // Liberty and the string table, then network and sdc when linked.
   size_t section_count = 2 + (linked ? 2 : 0) + (has_graph ? 1 : 0)
     + (has_search ? 1 : 0);

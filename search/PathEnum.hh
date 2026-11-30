@@ -25,6 +25,7 @@
 #pragma once
 
 #include <cstddef>
+#include <memory>
 #include <queue>
 #include <vector>
 
@@ -69,6 +70,10 @@ public:
            const StaState *sta);
   // Insert path ends that are enumerated in slack/arrival order.
   void insert(PathEnd *path_end);
+  void boundLatchQuery(size_t work);
+  bool sawBranch() const { return saw_branch_; }
+  bool incomplete() const { return incomplete_; }
+  Path *retain(Path *path, Vertex *owner);
   ~PathEnum() override;
   bool hasNext() override;
   PathEnd *next() override;
@@ -91,6 +96,12 @@ private:
   void pruneDiversionQueue();
   void findNext();
 
+  bool takeQueryStep();
+  size_t query_work_{0};
+  bool bounded_{false};
+  bool saw_branch_{false};
+  bool incomplete_{false};
+  std::vector<std::unique_ptr<Path>> candidates_;
   bool cmp_slack_;
   size_t group_path_count_;
   size_t endpoint_path_count_;

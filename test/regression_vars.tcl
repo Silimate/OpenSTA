@@ -240,6 +240,7 @@ record_public_tests {
   stadb_cmds
   stadb_errors
   stadb_graph
+  stadb_latch_witness
   stadb_liberty
   stadb_network
   stadb_parasitics

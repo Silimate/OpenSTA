@@ -3029,6 +3029,7 @@ Sta::searchPreamble()
     mode->sdc()->searchPreamble();
   }
   updateGeneratedClks();
+  search_->invalidateLatchPathQueries();
   // Delete results from last findPathEnds because they point to filtered arrivals.
   search_->deletePathGroups();
   search_->deleteFilteredArrivals();

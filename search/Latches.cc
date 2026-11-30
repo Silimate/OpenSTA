@@ -395,7 +395,8 @@ Latches::latchOutArrival(const Path *data_path,
                          // Return values.
                          Tag *&q_tag,
                          ArcDelay &arc_delay,
-                         Arrival &q_arrival)
+                         Arrival &q_arrival,
+                         bool check_clock_levels)
 {
   q_tag = nullptr;
   arc_delay = 0.0;
@@ -411,7 +412,9 @@ Latches::latchOutArrival(const Path *data_path,
   Vertex *enable_vertex;
   const RiseFall *enable_rf = word.enableEdge();
   if (const FuncExpr *guard = word.writeGuard()) {
-    auto level = [&](const Pin *pin) { return pinValueAt(pin, data_path); };
+    auto level = [&](const Pin *pin) {
+      return check_clock_levels ? pinValueAt(pin, data_path) : mode->sim()->simValue(pin);
+    };
     if (mode->sim()->evalExpr(guard, inst, level) == LogicValue::zero)
       return;
   }

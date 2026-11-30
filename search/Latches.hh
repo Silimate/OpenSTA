@@ -86,7 +86,8 @@ public:
   Path *latchEnablePath(const Path *q_path,
                        const Edge *d_q_edge) const;
   void latchOutArrival(const Path *data_path, const TimingArc *arc, const Edge *edge,
-                       const LatchEnable &word, Tag *&tag, ArcDelay &delay, Arrival &arrival);
+                       const LatchEnable &word, Tag *&tag, ArcDelay &delay, Arrival &arrival,
+                       bool check_clock_levels = true);
 
 protected:
   LatchEnableState latchEnableState(const LatchEnable &word, const Instance *inst,
