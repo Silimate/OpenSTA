@@ -71,12 +71,13 @@ create_clock -name c1 -period 1000 -waveform {400 900} [get_ports cp1]
 create_clock -name ref -period 1000
 set_output_delay 0 -clock ref [get_ports q*]
 
-proc check_paths {through output clocks expected_ps} {
+proc check_paths {through output clocks expected_ps {only_clock ""}} {
   set paths [find_timing_paths -through [get_pins $through] -to [get_ports $output] \
                -group_path_count 16 -endpoint_path_count 16]
   set observed {}
   foreach path $paths {
     set clock [get_property $path startpoint_clock]
+    if {$only_clock ne "" && $clock ne $only_clock} { continue }
     set arrival [expr {[$path data_arrival_time] * 1e12}]
     if {![dict exists $observed $clock] || $arrival > [dict get $observed $clock]} {
       dict set observed $clock $arrival
@@ -125,3 +126,27 @@ foreach instance {table_01 table_10 latch_01 latch_10} {
   check_paths $instance/S0 q_$instance ref 955
 }
 puts "Read select reaches Q while both words are closed."
+
+# The same c0 write sees different D->Q delays depending on the phase of c1.
+create_clock -name c1 -period 1000 -waveform {200 500} [get_ports cp1]
+set_case_analysis 1 [get_ports {s0 s1}]
+foreach kind {network source} {
+  if {$kind eq "network"} {
+    set_clock_latency -min 0 [get_clocks c1]
+    set_clock_latency -max 100 [get_clocks c1]
+  } else {
+    set_clock_latency -max 0 [get_clocks c1]
+    set_clock_latency -source -early 0 [get_clocks c1]
+    set_clock_latency -source -late 100 [get_clocks c1]
+  }
+  foreach {at expected} {160 179.8  350 450  550 650  620 639.8} {
+    set_input_delay $at -clock ref [get_ports d]
+    check_paths table_01/D q_table_01 c0 $expected c0
+  }
+}
+# At 550 ps both endpoint waveforms are low, but an intermediate latency can put c1 high.
+foreach late {800 1000} {
+  set_clock_latency -source -late $late [get_clocks c1]
+  set_input_delay 550 -clock ref [get_ports d]
+  check_paths table_01/D q_table_01 c0 650 c0
+}

@@ -1880,7 +1880,16 @@ LibertyCell::makeLatchEnable(LibertyPort *d,
                              TimingArcSet *setup_check,
                              Debug *debug, FuncExpr *word_enable)
 {
-  FuncExpr *en_func = word_enable ? word_enable : findLatchEnableFunc(d, en, en_rf);
+  FuncExpr *en_func = word_enable;
+  if (!en_func) {
+    LibertyPort *output = q->function() ? q->function()->port() : nullptr;
+    auto *word = output ? outputPortSequential(output) : nullptr;
+    if (word && word->isLatch() && word->data() && word->data()->hasPort(d)
+        && word->clock() && latchEnableMatches(word->clock(), en, en_rf))
+      en_func = word->clock();
+    else
+      en_func = findLatchEnableFunc(d, en, en_rf);
+  }
   auto &words = latch_d_to_q_map_[d_to_q];
   if (!word_enable)
     words.clear(); // The inferred binding exposes the last matching enable.

@@ -25,6 +25,7 @@
 #include "Latches.hh"
 
 #include <cmath>
+#include <limits>
 #include "ClkInfo.hh"
 #include "Clock.hh"
 #include "Crpr.hh"
@@ -329,41 +330,57 @@ Latches::pinValueAt(const Pin *pin, const Path *data) const
   Vertex *vertex = graph_->pinLoadVertex(pin);
   if (!vertex || !data->clock(this))
     return LogicValue::unknown;
-  VertexPathIterator paths(vertex, data->scene(this), data->tgtClkMinMax(this),
-                           RiseFall::rise(), this);
-  LogicValue level = LogicValue::unknown;
+  struct EdgeWindow {
+    double first = std::numeric_limits<double>::infinity();
+    double last = -std::numeric_limits<double>::infinity();
+    bool seen[2]{};
+  } edges[2];
+  const ClockEdge *source_rise = nullptr;
+  const double period = data->clock(this)->period();
+  VertexPathIterator paths(vertex, data->scene(this), nullptr, nullptr, this);
   while (paths.hasNext()) {
-    Path *rise = paths.next();
-    if (!rise->isClock(this))
+    const Path *path = paths.next();
+    if (!path->isClock(this))
       continue;
-    const Clock *clk = rise->clock(this);
-    Path *fall = latchEnableOtherPath(rise);
-    if (!fall || !clk || clk->waveform().size() != 2
-        || rise->clkInfo(this)->isPulseClk() || clk->period() <= 0
-        || clk->period() != data->clock(this)->period()
+    const Clock *clk = path->clock(this);
+    if (!clk || clk->waveform().size() != 2 || path->clkInfo(this)->isPulseClk()
+        || period <= 0 || clk->period() != period
         || !mode->sdc()->sameClockGroup(clk, data->clock(this)))
       return LogicValue::unknown;
-    // Compare time since each edge. Inside its uncertainty either level is possible.
-    const double period = clk->period();
-    auto since = [&](const Path *edge) {
-      double elapsed = static_cast<double>(delayAsFloat(data->arrival()))
-                       - delayAsFloat(search_->clkPathArrival(edge));
-      double dist = std::remainder(elapsed, period);
-      float uncertainty = PathEnd::checkClkUncertainty(data->clkEdge(this), edge->clkEdge(this),
-                                                       edge, TimingRole::latchSetup(), mode->sdc());
-      if (std::abs(dist) <= std::abs(uncertainty))
-        return -1.0;
-      return dist < 0 ? dist + period : dist;
-    };
-    double high = since(rise), low = since(fall);
-    if (high < 0 || low < 0 || high == low)
+    const RiseFall *rf = path->transition(this);
+    const ClockEdge *rise = rf == RiseFall::rise() ? path->clkEdge(this)
+                                                   : path->clkEdge(this)->opposite();
+    if (source_rise && source_rise != rise)
       return LogicValue::unknown;
-    LogicValue next = high < low ? LogicValue::one : LogicValue::zero;
-    if (level != LogicValue::unknown && level != next)
-      return LogicValue::unknown;
-    level = next;
+    source_rise = rise;
+    EdgeWindow &edge = edges[rf->index()];
+    double arrival = delayAsFloat(search_->clkPathArrival(path));
+    double uncertainty = std::abs(PathEnd::checkClkUncertainty(data->clkEdge(this),
+                                  path->clkEdge(this), path, TimingRole::latchSetup(), mode->sdc()));
+    edge.first = std::min(edge.first, arrival - uncertainty);
+    edge.last = std::max(edge.last, arrival + uncertainty);
+    edge.seen[path->minMax(this)->index()] = true;
   }
-  return level;
+
+  // Bound the age of each edge at the data arrival, including earlier cycles.
+  for (EdgeWindow &edge : edges) {
+    if (!edge.seen[0] || !edge.seen[1])
+      return LogicValue::unknown;
+    double width = edge.last - edge.first;
+    double age = std::fmod(delayAsFloat(data->arrival()) - edge.first, period);
+    if (age < 0)
+      age += period;
+    if (age <= width)
+      return LogicValue::unknown;
+    edge.first = age - width;
+    edge.last = age;
+  }
+  const EdgeWindow &rise = edges[RiseFall::riseIndex()], &fall = edges[RiseFall::fallIndex()];
+  if (rise.last < fall.first)
+    return LogicValue::one;
+  if (fall.last < rise.first)
+    return LogicValue::zero;
+  return LogicValue::unknown;
 }
 
 // The arrival time for a latch D->Q edge is clipped to the window of
