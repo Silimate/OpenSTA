@@ -1,5 +1,6 @@
 Liberty
 D to QB roles: {Latch D to Q} {Latch D to Q} combinational
+Separate-data D0 to Q: unguarded=combinational, selected=Latch D to Q
 a/D -> qa: no path
 e/D -> qe: no path
 a/D -> qa: word1@201.8
@@ -9,6 +10,7 @@ a/D -> qa: word0@201.8
 e/D -> qe: word0@201.8
 libdb
 D to QB roles: {Latch D to Q} {Latch D to Q} combinational
+Separate-data D0 to Q: unguarded=combinational, selected=Latch D to Q
 a/D -> qa: no path
 e/D -> qe: no path
 a/D -> qa: word1@201.8

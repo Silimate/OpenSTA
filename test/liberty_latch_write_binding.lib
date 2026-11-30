@@ -123,4 +123,39 @@ library (write_binding) {
       }
     }
   }
+
+  /* The same clock writes two independent values. The select can mask either one. */
+  cell (SPLIT_DATA) {
+    latch (W0, W0N) { enable : "CP"; data_in : "D0"; }
+    latch (W1, W1N) { enable : "CP"; data_in : "D1"; }
+    pin (CP) { direction : input; clock : true; }
+    pin (S) { direction : input; }
+    pin (D0) {
+      direction : input;
+      timing () {
+        related_pin : "CP"; timing_type : setup_falling;
+        rise_constraint (scalar) { values ("2"); } fall_constraint (scalar) { values ("2"); }
+      }
+    }
+    pin (D1) { direction : input; }
+    pin (Q) {
+      direction : output; function : "(W0 !S)|(W1 S)";
+      timing () {
+        related_pin : "D0"; timing_type : combinational; timing_sense : positive_unate;
+        cell_rise (scalar) { values ("20"); } cell_fall (scalar) { values ("20"); }
+        rise_transition (scalar) { values ("2"); } fall_transition (scalar) { values ("2"); }
+      }
+      timing () {
+        related_pin : "D0"; timing_type : combinational; timing_sense : positive_unate;
+        when : "!S";
+        cell_rise (scalar) { values ("20"); } cell_fall (scalar) { values ("20"); }
+        rise_transition (scalar) { values ("2"); } fall_transition (scalar) { values ("2"); }
+      }
+      timing () {
+        related_pin : "CP"; timing_type : rising_edge; timing_sense : non_unate;
+        cell_rise (scalar) { values ("12"); } cell_fall (scalar) { values ("12"); }
+        rise_transition (scalar) { values ("2"); } fall_transition (scalar) { values ("2"); }
+      }
+    }
+  }
 }

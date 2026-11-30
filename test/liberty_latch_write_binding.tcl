@@ -26,6 +26,11 @@ read_verilog liberty_latch_write_binding.v
 link_design top
 # With both read selects low, changing the stored word cannot affect QB.
 puts "D to QB roles: [lsort [lmap edge [get_timing_edges -from a/D -to a/QB] { $edge role }]]"
+set split_roles {}
+foreach edge [get_timing_edges -from m/D0 -to m/Q] {
+  dict set split_roles [$edge cond] [$edge role]
+}
+puts "Separate-data D0 to Q: unguarded=[dict get $split_roles {}], selected=[dict get $split_roles !S]"
 create_clock -name write -period 318.4 -waveform {0 159.2} [get_ports wclk]
 create_clock -name word0 -period 318.4 -waveform {0 159.2} [get_ports c0]
 create_clock -name word1 -period 318.4 -waveform {159.2 318.4} [get_ports c1]

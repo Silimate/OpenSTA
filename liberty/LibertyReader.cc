@@ -1127,6 +1127,12 @@ LibertyReader::bindLatchWrites(LibertyCell *cell, const LibertyPortGroupMap &gro
     }
     auto *owner = cell->soleWriteClock(arc, clocks);
     if (owner && std::ranges::find(clocks, owner) != clocks.end()) {
+      // The same condition must not let a word written by another data pin drive Q.
+      if (std::ranges::any_of(words, [&](const Word &other) {
+            return other.data != arc->from() && read->hasPort(other.state)
+                && observableLatchWrite(*bdd, read, arc->cond(), other.state, owner);
+          }))
+        continue;
       for (auto *en : cell->timingArcSetsTo(q))
         if (en->from() == owner && en->role() == TimingRole::regClkToQ()
             && en->isRisingFallingEdge() == RiseFall::rise())
