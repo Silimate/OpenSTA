@@ -61,20 +61,21 @@ namespace sta {
 class Diversion
 {
 public:
-  Diversion(PathEnd *path_end,
-            Path *after_div);
+  Diversion(PathEnd *path_end, Path *after_div, bool can_expand = true);
   PathEnd *pathEnd() const { return path_end_; }
   Path *divPath() const { return after_div_; }
+  bool canExpand() const { return can_expand_; }
 
 private:
   PathEnd *path_end_;
   Path *after_div_;
+  bool can_expand_;
 };
 
-Diversion::Diversion(PathEnd *path_end,
-                     Path *after_div) :
+Diversion::Diversion(PathEnd *path_end, Path *after_div, bool can_expand) :
   path_end_(path_end),
-  after_div_(after_div)
+  after_div_(after_div),
+  can_expand_(can_expand)
 {
 }
 
@@ -253,7 +254,7 @@ PathEnum::findNext()
     if (path_counts_[vertex] <= endpoint_path_count_) {
       // Add diversions for all arcs converging on the path up to the
       // diversion.
-      if (div->divPath())
+      if (div->canExpand())
         makeDiversions(path_end, div->divPath());
       // Caller owns the path end now, so don't delete it.
       next_ = path_end;
@@ -564,7 +565,7 @@ PathEnumFaninVisitor::visitFromToPath(const Pin *,
       const auto &words = set->libertyCell()->latchEnables(set);
       guarded = std::ranges::any_of(words, [](const auto &word) { return word.writeGuard(); });
     }
-    Diversion *div = new Diversion(div_end, guarded ? nullptr : after_div_copy);
+    Diversion *div = new Diversion(div_end, after_div_copy, !guarded);
     if (unique_edges_)
       insertUniqueEdgeDiv(div);
     else

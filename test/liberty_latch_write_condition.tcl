@@ -189,9 +189,9 @@ set_case_analysis 0 [get_ports s1]
 set_input_delay 100 -clock ref [get_ports d]
 
 # Compare the maximum real write for each launch clock and its mux-arm predecessor.
-proc check_mux {clocks expected arm} {
+proc check_mux {clocks expected arm args} {
   set worst {}
-  foreach path [find_timing_paths -to [get_ports q_mux] -group_path_count 12 -endpoint_path_count 12] {
+  foreach path [find_timing_paths -to [get_ports q_mux] -group_path_count 12 -endpoint_path_count 12 {*}$args] {
     set pins [lmap pin [[$path path] pins] {get_full_name $pin}]
     if {"mux_latch/D" ni $pins} { continue }
     set clock [get_property $path startpoint_clock]
@@ -215,6 +215,12 @@ set_case_analysis 0 [get_ports y]
 check_mux c0 469.8 B
 unset_case_analysis [get_ports {x y}]
 check_mux c0 469.8 B
+
+# The 520 ps enable path ranks first. The unique-edge report must also retain
+# the 469.8 ps write through the middle data arm.
+set_assigned_delay -cell -from [get_pins mux_latch/CP0] -to [get_pins mux_latch/Q] 220
+check_mux c0 469.8 B -unique_edges_to_endpoint
+set_assigned_delay -cell -from [get_pins mux_latch/CP0] -to [get_pins mux_latch/Q] 12.2
 
 # A and C keep the extrema at 150 and 800 ps throughout these updates.
 set_assigned_delay -cell -from [get_pins select3/B] -to [get_pins select3/Z] 410
