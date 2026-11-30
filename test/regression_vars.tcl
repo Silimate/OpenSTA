@@ -194,6 +194,7 @@ record_public_tests {
   liberty_ccsn
   liberty_float_as_str
   liberty_latch3
+  liberty_latch_write_binding
   liberty_statetable_latch
   latch_checks
   liberty_retain

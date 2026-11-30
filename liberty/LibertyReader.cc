@@ -24,6 +24,7 @@
 
 #include "LibertyReader.hh"
 
+#include <algorithm>
 #include <cctype>
 #include <cstdlib>
 #include <functional>
@@ -33,6 +34,7 @@
 #include <string_view>
 #include <utility>
 
+#include "Bdd.hh"
 #include "ConcreteLibrary.hh"
 #include "ContainerHelpers.hh"
 #include "Debug.hh"
@@ -58,9 +60,11 @@
 #include "TableModel.hh"
 #include "TimingArc.hh"
 #include "TimingModel.hh"
+#include "TimingRole.hh"
 #include "Transition.hh"
 #include "Units.hh"
 #include "Wireload.hh"
+#include "cudd.h"
 
 extern int LibertyParse_debug;
 
@@ -996,6 +1000,148 @@ LibertyReader::readCell(LibertyCell *cell,
   }
 
   cell->finish(infer_latches_, report_, debug_);
+  if (cell_group->findAttrString("clock_gating_integrated_cell").empty())
+    bindLatchWrites(cell, port_group_map);
+}
+
+// Accept the common scalar mapped D latch only. Unrecognized tables retain legacy timing.
+static bool
+plainDTable(const Statetable &table)
+{
+  using In = StateInputValue;
+  using Out = StateInternalValue;
+  const auto &rows = table.table();
+  if (table.internalPorts().size() != 1 || rows.size() != 3)
+    return false;
+  auto has = [&](In clk, In data, Out next) {
+    return std::ranges::any_of(rows, [&](const auto &row) {
+      return row.inputValues() == StateInputValues{clk, data}
+          && row.currentValues() == StateInternalValues{Out::unspecified}
+          && row.nextValues() == StateInternalValues{next};
+    });
+  };
+  return has(In::low, In::dont_care, Out::hold)
+      && has(In::high, In::low, Out::low) && has(In::high, In::high, Out::high);
+}
+
+static bool
+observableLatchWrite(Bdd &bdd, const FuncExpr *read,
+                     const FuncExpr *when, const LibertyPort *state, const LibertyPort *clock)
+{
+  auto *mgr = bdd.cuddMgr();
+  auto *output = bdd.funcBdd(read);
+  auto *diff = Cudd_bddBooleanDiff(mgr, output, Cudd_NodeReadIndex(bdd.ensureNode(state)));
+  Cudd_Ref(diff);
+  auto *cond = when ? bdd.funcBdd(when) : nullptr;
+  // The arc can pass data only where when, open clock, and state sensitivity coincide.
+  bool possible = !Cudd_bddLeqUnless(mgr, cond ? cond : Cudd_ReadOne(mgr),
+                                    Cudd_Not(bdd.ensureNode(clock)), Cudd_Not(diff));
+  if (cond)
+    Cudd_RecursiveDeref(mgr, cond);
+  Cudd_RecursiveDeref(mgr, diff);
+  Cudd_RecursiveDeref(mgr, output);
+  return possible;
+}
+
+void
+LibertyReader::bindLatchWrites(LibertyCell *cell, const LibertyPortGroupMap &groups)
+{
+  struct Word {
+    LibertyPort *state;
+    LibertyPort *data;
+    LibertyPort *clock;
+  };
+  std::vector<Word> words;
+  std::map<const ConcretePort*, std::unique_ptr<FuncExpr>> reads;
+  if (auto *table = cell->statetable()) {
+    if (!plainDTable(*table) || !cell->sequentials().empty())
+      return;
+    for (const auto &[group, ports] : groups) {
+      const auto &name = group->findAttrString("internal_node");
+      if (!name.empty()) {
+        auto pins = parseTokens(group->findAttrString("input_map"));
+        if (name != table->internalPorts()[0]->name() || group->findSimpleAttr("inverted_output")
+            || pins.size() != 2)
+          return;
+        auto *clk = cell->findLibertyPort(pins[0]);
+        auto *d = cell->findLibertyPort(pins[1]);
+        if (!clk || !d || clk == d || !clk->direction()->isInput() || !d->direction()->isInput())
+          return;
+        for (auto *port : ports) {
+          if (port->hasMembers() || !port->direction()->isInternal())
+            return;
+          words.push_back({port, d, clk});
+        }
+      }
+      const auto &func = group->findAttrString("state_function");
+      if (!func.empty())
+        for (auto *port : ports)
+          if (port->size() == 1)
+            reads[port].reset(parseFunc(func, "state_function", cell, group->line()));
+    }
+  }
+  else {
+    for (const Sequential &seq : cell->sequentials()) {
+      if (!seq.isLatch() || !seq.data() || !seq.data()->port() || !seq.clock()
+          || !seq.clock()->port() || seq.clear() || seq.preset())
+        return;
+      words.push_back({seq.output(), seq.data()->port(), seq.clock()->port()});
+      if (seq.outputInv())
+        words.push_back({seq.outputInv(), seq.data()->port(), seq.clock()->port()});
+    }
+  }
+  if (words.empty())
+    return;
+  std::unique_ptr<Bdd> bdd;
+  TimingArcSetSeq writes;
+  for (auto *arc : cell->timingArcSets()) {
+    if (!arc->from() || !arc->to() || arc->role() != TimingRole::combinational())
+      continue;
+    auto *q = arc->to();
+    const FuncExpr *read = q->function();
+    if (!read) {
+      auto it = reads.find(q);
+      if (it == reads.end())
+        it = reads.find(q->bundlePort());
+      if (it != reads.end())
+        read = it->second.get();
+    }
+    if (!read || read->port() || read->hasPort(arc->from()))
+      continue;
+    // Mixed complementary aliases need a correlated state model.
+    auto used = [&](const LibertyPort *pin) {
+      return pin && (read->hasPort(pin) || (arc->cond() && arc->cond()->hasPort(pin)));
+    };
+    if (std::ranges::any_of(cell->sequentials(), [&](const Sequential &seq) {
+          return used(seq.output()) && used(seq.outputInv());
+        }))
+      continue;
+    LibertyPortSeq clocks;
+    for (const auto &word : words) {
+      if (word.data != arc->from() || !read->hasPort(word.state))
+        continue;
+      if (!bdd)
+        bdd = std::make_unique<Bdd>(network_);
+      if (observableLatchWrite(*bdd, read, arc->cond(), word.state, word.clock))
+        clocks.push_back(word.clock);
+    }
+    auto *owner = cell->soleWriteClock(arc, clocks);
+    if (owner && std::ranges::find(clocks, owner) != clocks.end()) {
+      // The same condition must not let a word written by another data pin drive Q.
+      if (std::ranges::any_of(words, [&](const Word &other) {
+            return other.data != arc->from() && read->hasPort(other.state)
+                && observableLatchWrite(*bdd, read, arc->cond(), other.state, owner);
+          }))
+        continue;
+      for (auto *en : cell->timingArcSetsTo(q))
+        if (en->from() == owner && en->role() == TimingRole::regClkToQ()
+            && en->isRisingFallingEdge() == RiseFall::rise())
+          en->setRole(TimingRole::latchEnToQ());
+      arc->setRole(TimingRole::latchDtoQ());
+      writes.push_back(arc);
+    }
+  }
+  cell->finishLatchWrites(writes, report_, debug_);
 }
 
 void

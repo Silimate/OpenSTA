@@ -165,6 +165,7 @@ protected:
                                 float scale);
 
   // Cell groups.
+  void bindLatchWrites(LibertyCell *cell, const LibertyPortGroupMap &groups);
   void readCell(LibertyCell *cell,
                 const LibertyGroup *cell_group);
   void readScaledCell(const LibertyGroup *scaled_cell_group);
