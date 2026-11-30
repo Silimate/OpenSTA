@@ -104,18 +104,10 @@ FuncExpr::shallowDelete()
 }
 
 FuncExpr *
-FuncExpr::booleanDifference(const LibertyPort *bit, const LibertyPort *inverse) const
+FuncExpr::copy()
 {
-  return makeXor(copy(bit, inverse, false), copy(bit, inverse, true));
-}
-
-FuncExpr *
-FuncExpr::copy(const LibertyPort *bit, const LibertyPort *inverse, bool value) const
-{
-  if (op_ == Op::port && port_ && (port_ == bit || port_ == inverse))
-    return (port_ == bit) == value ? makeOne() : makeZero();
-  FuncExpr *left = left_ ? left_->copy(bit, inverse, value) : nullptr;
-  FuncExpr *right = right_ ? right_->copy(bit, inverse, value) : nullptr;
+  FuncExpr *left = left_ ? left_->copy() : nullptr;
+  FuncExpr *right = right_ ? right_->copy() : nullptr;
   return new FuncExpr(op_, left, right, port_);
 }
 

@@ -165,6 +165,7 @@ protected:
                                 float scale);
 
   // Cell groups.
+  void bindLatchWrites(LibertyCell *cell, const LibertyPortGroupMap &groups);
   void readCell(LibertyCell *cell,
                 const LibertyGroup *cell_group);
   void readScaledCell(const LibertyGroup *scaled_cell_group);
@@ -331,8 +332,6 @@ protected:
                        std::string_view seq_group_name,
                        std::string_view clk_attr_name,
                        std::string_view data_attr_name);
-  void makeStatetableLatches(LibertyCell *cell,
-                             const LibertyPortGroupMap &port_group_map);
   FuncExpr *makeSeqFunc(LibertyCell *cell,
                         const LibertyGroup *seq_group,
                         std::string_view attr_name,

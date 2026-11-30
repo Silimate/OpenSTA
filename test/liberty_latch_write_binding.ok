@@ -1,0 +1,18 @@
+Liberty
+D to QB roles: {Latch D to Q} {Latch D to Q} combinational
+a/D -> qa: no path
+e/D -> qe: no path
+a/D -> qa: word1@201.8
+a/S0 -> qa: read@187.0
+e/S -> qe: read@187.0
+a/D -> qa: word0@201.8
+e/D -> qe: word0@201.8
+libdb
+D to QB roles: {Latch D to Q} {Latch D to Q} combinational
+a/D -> qa: no path
+e/D -> qe: no path
+a/D -> qa: word1@201.8
+a/S0 -> qa: read@187.0
+e/S -> qe: read@187.0
+a/D -> qa: word0@201.8
+e/D -> qe: word0@201.8

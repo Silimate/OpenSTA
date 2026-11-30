@@ -193,9 +193,8 @@ record_public_tests {
   liberty_ccsn
   liberty_float_as_str
   liberty_latch3
+  liberty_latch_write_binding
   liberty_statetable_latch
-  liberty_latch_shared_enable
-  liberty_latch_write_condition
   latch_checks
   liberty_retain
   liberty_write_escaped_names
@@ -240,7 +239,6 @@ record_public_tests {
   stadb_cmds
   stadb_errors
   stadb_graph
-  stadb_latch_witness
   stadb_liberty
   stadb_network
   stadb_parasitics

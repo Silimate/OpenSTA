@@ -54,7 +54,6 @@
 #include "NetworkClass.hh"
 #include "Path.hh"
 #include "PathEnd.hh"
-#include "PathEnum.hh"
 #include "PathGroup.hh"
 #include "PortDelay.hh"
 #include "PortDirection.hh"
@@ -341,7 +340,6 @@ Search::deletePathGroups()
 {
   for (Mode *mode : modes_)
     mode->deletePathGroups();
-  latch_witnesses_.erase(nullptr);  // Report-only witnesses.
 }
 
 bool
@@ -430,8 +428,6 @@ void
 Search::deletePaths()
 {
   debugPrint(debug_, "search", 1, "delete paths");
-  latch_path_queries_ = false;
-  latch_paths_dirty_ = false;
   if (arrivals_exist_) {
     VertexIterator vertex_iter(graph_);
     while (vertex_iter.hasNext()) {
@@ -440,7 +436,6 @@ Search::deletePaths()
     }
 
     deleteContents(enum_paths_);
-    latch_witnesses_.clear();
 
     filtered_arrivals_.clear();
     arrivals_exist_ = false;
@@ -448,23 +443,9 @@ Search::deletePaths()
 }
 
 void
-Search::invalidateLatchPathQueries()
-{
-  if (latch_paths_dirty_)
-    arrivalsInvalid();
-}
-
-void
 Search::saveEnumPath(Path *path)
 {
   enum_paths_.push_back(path);
-}
-
-void
-Search::saveLatchWitness(Vertex *owner, std::unique_ptr<Path> path)
-{
-  LockGuard lock(tag_group_lock_);
-  latch_witnesses_[owner].push_back(std::move(path));
 }
 
 // Delete with incremental tns/wns update.
@@ -583,10 +564,7 @@ Search::deleteFilteredArrivals()
         || thrus) {
       for (Vertex *vertex : filtered_arrivals_) {
         deletePathsIncr(vertex);
-        latch_witnesses_.erase(vertex);
-        markArrivalInvalid(vertex);
-        if (network_->isLatchData(vertex->pin()))
-          postponeLatchDataOutputs(vertex);
+        arrivalInvalid(vertex);
         requiredInvalid(vertex);
       }
       bool check_filter_arrivals = false;
@@ -793,7 +771,6 @@ Search::seedFilterStarts()
 void
 Search::deleteVertexBefore(Vertex *vertex)
 {
-  latch_witnesses_.erase(vertex);
   if (arrivals_exist_) {
     deletePathsIncr(vertex);
     arrival_iter_->deleteVertexBefore(vertex);
@@ -875,14 +852,6 @@ Search::requiredsInvalid()
 
 void
 Search::arrivalInvalid(Vertex *vertex)
-{
-  if (latch_path_queries_)
-    latch_paths_dirty_ = true;
-  markArrivalInvalid(vertex);
-}
-
-void
-Search::markArrivalInvalid(Vertex *vertex)
 {
   if (arrivals_exist_) {
     debugPrint(debug_, "search", 2, "arrival invalid {}",
@@ -2288,11 +2257,6 @@ PathVisitor::visitFromPath(const Pin *from_pin,
   ArcDelay arc_delay = 0.0;
   DcalcAPIndex dcalc_ap = from_path->dcalcAnalysisPtIndex(this);
   Arrival to_arrival;
-  auto visit = [&] {
-    return !to_tag || visitFromToPath(from_pin, from_vertex, from_rf, from_tag, from_path,
-                                      from_arrival, edge, arc, arc_delay, to_vertex, to_rf,
-                                      to_tag, to_arrival, min_max);
-  };
   if (from_clk_info->isGenClkSrcPath()) {
     if (!sdc->clkStopPropagation(clk, from_pin, from_rf, to_pin, to_rf)
         && (variables_->clkThruTristateEnabled()
@@ -2373,18 +2337,12 @@ PathVisitor::visitFromPath(const Pin *from_pin,
   }
   else if (edge->role() == TimingRole::latchDtoQ()) {
     if (min_max == MinMax::max() && clk) {
-      const TimingArcSet *set = edge->timingArcSet();
-      Path *latest = from_path;
-      for (const LatchEnable &word : set->libertyCell()->latchEnables(set)) {
-        from_path = latchDataPath(latest, arc, edge, word, to_tag, arc_delay, to_arrival);
-        from_arrival = from_path->arrival();
-        from_tag = from_path->tag(this);
-        if (to_tag)
-          to_tag = search_->thruTag(to_tag, edge, to_rf, tag_cache_);
-        if (!visit())
-          return false;
-      }
-      return true;
+      arc_delay = search_->deratedDelay(from_vertex, arc, edge, false, min_max,
+                                        dcalc_ap, sdc);
+      latches_->latchOutArrival(from_path, arc, edge, to_tag, arc_delay,
+                                to_arrival);
+      if (to_tag)
+        to_tag = search_->thruTag(to_tag, edge, to_rf, tag_cache_);
     }
   }
   else if (from_tag->isClock()) {
@@ -2429,7 +2387,12 @@ PathVisitor::visitFromPath(const Pin *from_pin,
       }
     }
   }
-  return visit();
+  if (to_tag)
+    return visitFromToPath(from_pin, from_vertex, from_rf, from_tag, from_path,
+                           from_arrival, edge, arc, arc_delay, to_vertex, to_rf,
+                           to_tag, to_arrival, min_max);
+  else
+    return true;
 }
 
 Arrival
@@ -2460,55 +2423,6 @@ Search::clkPathArrival(const Path *clk_path,
   }
   else
     return clk_path->arrival();
-}
-
-// A later arrival can miss a write window that an earlier path with the same tag meets.
-Path *
-PathVisitor::latchDataPath(Path *latest, TimingArc *arc, Edge *edge, const LatchEnable &word,
-                           Tag *&tag, ArcDelay &delay, Arrival &arrival)
-{
-  latches_->latchOutArrival(latest, arc, edge, word, tag, delay, arrival, !enumerating_latch_inputs_);
-  if (tag || !word.writeGuard() || !latest->prevPath() || enumerating_latch_inputs_)
-    return latest;
-
-  // With a fixed tag and arc, latch borrowing is monotonic in the data arrival.
-  Tag *bound_tag;
-  ArcDelay bound_delay;
-  Arrival bound_arrival;
-  latches_->latchOutArrival(latest, arc, edge, word, bound_tag, bound_delay, bound_arrival, false);
-  if (!bound_tag)
-    return latest;
-
-  constexpr size_t path_limit = 32;
-  constexpr size_t work_limit = 1024;
-  const bool can_enumerate = !latest->clkInfo(this)->hasCrprClkPin() && !variables_->pocvEnabled();
-  PathEnum alternatives(path_limit + 1, path_limit + 1, false, false, false, this);
-  alternatives.boundLatchQuery(can_enumerate ? work_limit : 0);
-  alternatives.insert(new PathEndUnconstrained(latest));
-  Path *selected = nullptr;
-  for (size_t i = 0; i < path_limit && alternatives.hasNext() && !alternatives.incomplete(); ++i) {
-    std::unique_ptr<PathEnd> end(alternatives.next());
-    Path *candidate = end->path();
-    if (candidate != latest) {
-      latches_->latchOutArrival(candidate, arc, edge, word, tag, delay, arrival);
-      if (tag) {
-        selected = candidate;
-        break;
-      }
-    }
-  }
-  const bool incomplete = (!selected && alternatives.hasNext()) || alternatives.incomplete();
-  const bool stores_arrivals = dynamic_cast<ArrivalVisitor *>(this) != nullptr;
-  if (stores_arrivals && (incomplete || alternatives.sawBranch()))
-    search_->queriedLatchPaths();
-  if (incomplete && (!selected || delayGreater(bound_arrival, arrival, this))) {
-    tag = bound_tag;
-    delay = bound_delay;
-    arrival = bound_arrival;
-    return latest;
-  }
-  return selected ? alternatives.retain(selected, stores_arrivals ? edge->to(graph_) : nullptr)
-                  : latest;
 }
 
 Arrival

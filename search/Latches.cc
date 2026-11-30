@@ -24,10 +24,7 @@
 
 #include "Latches.hh"
 
-#include <cmath>
-#include <limits>
 #include "ClkInfo.hh"
-#include "Clock.hh"
 #include "Crpr.hh"
 #include "Debug.hh"
 #include "ExceptionPath.hh"
@@ -297,90 +294,29 @@ Latches::latchEnableOtherPath(const Path *path) const
 Path *
 Latches::latchEnablePath(const Path *q_path,
                          const Edge *d_q_edge) const
+
 {
   const ClockEdge *en_clk_edge = q_path->clkEdge(this);
   const Scene *scene = q_path->scene(this);
   const Mode *mode = scene->mode();
   const MinMax *tgt_min_max = q_path->tgtClkMinMax(this);
   const Instance *latch = network_->instance(q_path->pin(this));
-  const TimingArcSet *set = d_q_edge->timingArcSet();
-  for (const LatchEnable &word : set->libertyCell()->latchEnables(set)) {
-    Vertex *en_vertex;
-    if (latchEnableState(word, latch, mode, en_vertex) == LatchEnableState::enabled) {
-      VertexPathIterator paths(en_vertex, scene, tgt_min_max, word.enableEdge(), this);
-      while (paths.hasNext()) {
-        Path *path = paths.next();
-        if (path->isClock(this) && path->clkEdge(this) == en_clk_edge)
-          return path;
+  Vertex *en_vertex;
+  const RiseFall *en_rf;
+  LatchEnableState state;
+  latchDtoQEnable(d_q_edge, latch, mode, en_vertex, en_rf, state);
+  if (state == LatchEnableState::enabled) {
+    VertexPathIterator path_iter(en_vertex, scene, tgt_min_max, en_rf, this);
+    while (path_iter.hasNext()) {
+      Path *path = path_iter.next();
+      const ClockEdge *clk_edge = path->clkEdge(this);
+      if (path->isClock(this)
+          && clk_edge == en_clk_edge) {
+        return path;
       }
     }
   }
   return nullptr;
-}
-
-// An unknown clock phase leaves both Boolean values possible.
-LogicValue
-Latches::pinValueAt(const Pin *pin, const Path *data) const
-{
-  const Mode *mode = data->mode(this);
-  LogicValue value = mode->sim()->simValue(pin);
-  const LibertyPort *port = network_->libertyPort(pin);
-  if (value != LogicValue::unknown || !port || !(port->isRegClk() || port->isClock()))
-    return value;
-  Vertex *vertex = graph_->pinLoadVertex(pin);
-  if (!vertex || !data->clock(this))
-    return LogicValue::unknown;
-  struct EdgeWindow {
-    double first = std::numeric_limits<double>::infinity();
-    double last = -std::numeric_limits<double>::infinity();
-    bool seen[2]{};
-  } edges[2];
-  const ClockEdge *source_rise = nullptr;
-  const double period = data->clock(this)->period();
-  VertexPathIterator paths(vertex, data->scene(this), nullptr, nullptr, this);
-  while (paths.hasNext()) {
-    const Path *path = paths.next();
-    if (!path->isClock(this))
-      continue;
-    const Clock *clk = path->clock(this);
-    if (!clk || clk->waveform().size() != 2 || path->clkInfo(this)->isPulseClk()
-        || period <= 0 || clk->period() != period
-        || !mode->sdc()->sameClockGroup(clk, data->clock(this)))
-      return LogicValue::unknown;
-    const RiseFall *rf = path->transition(this);
-    const ClockEdge *rise = rf == RiseFall::rise() ? path->clkEdge(this)
-                                                   : path->clkEdge(this)->opposite();
-    if (source_rise && source_rise != rise)
-      return LogicValue::unknown;
-    source_rise = rise;
-    EdgeWindow &edge = edges[rf->index()];
-    double arrival = delayAsFloat(search_->clkPathArrival(path));
-    double uncertainty = std::abs(PathEnd::checkClkUncertainty(data->clkEdge(this),
-                                  path->clkEdge(this), path, TimingRole::latchSetup(), mode->sdc()));
-    edge.first = std::min(edge.first, arrival - uncertainty);
-    edge.last = std::max(edge.last, arrival + uncertainty);
-    edge.seen[path->minMax(this)->index()] = true;
-  }
-
-  // Bound the age of each edge at the data arrival, including earlier cycles.
-  for (EdgeWindow &edge : edges) {
-    if (!edge.seen[0] || !edge.seen[1])
-      return LogicValue::unknown;
-    double width = edge.last - edge.first;
-    double age = std::fmod(delayAsFloat(data->arrival()) - edge.first, period);
-    if (age < 0)
-      age += period;
-    if (age <= width)
-      return LogicValue::unknown;
-    edge.first = age - width;
-    edge.last = age;
-  }
-  const EdgeWindow &rise = edges[RiseFall::riseIndex()], &fall = edges[RiseFall::fallIndex()];
-  if (rise.last < fall.first)
-    return LogicValue::one;
-  if (fall.last < rise.first)
-    return LogicValue::zero;
-  return LogicValue::unknown;
 }
 
 // The arrival time for a latch D->Q edge is clipped to the window of
@@ -391,12 +327,10 @@ void
 Latches::latchOutArrival(const Path *data_path,
                          const TimingArc *d_q_arc,
                          const Edge *d_q_edge,
-                         const LatchEnable &word,
                          // Return values.
                          Tag *&q_tag,
                          ArcDelay &arc_delay,
-                         Arrival &q_arrival,
-                         bool check_clock_levels)
+                         Arrival &q_arrival)
 {
   q_tag = nullptr;
   arc_delay = 0.0;
@@ -410,15 +344,11 @@ Latches::latchOutArrival(const Path *data_path,
   const MinMax *min_max = data_path->minMax(this);
   DcalcAPIndex dcalc_ap = data_path->dcalcAnalysisPtIndex(this);
   Vertex *enable_vertex;
-  const RiseFall *enable_rf = word.enableEdge();
-  if (const FuncExpr *guard = word.writeGuard()) {
-    auto level = [&](const Pin *pin) {
-      return check_clock_levels ? pinValueAt(pin, data_path) : mode->sim()->simValue(pin);
-    };
-    if (mode->sim()->evalExpr(guard, inst, level) == LogicValue::zero)
-      return;
-  }
-  switch (latchEnableState(word, inst, mode, enable_vertex)) {
+  const RiseFall *enable_rf;
+  LatchEnableState state;
+  latchDtoQEnable(d_q_edge, inst, mode, enable_vertex, enable_rf, state);
+  // Latch enable may be missing if library is malformed.
+  switch (state) {
   case LatchEnableState::closed:
     // Latch is always closed because enable is constant.
     break;
@@ -590,40 +520,68 @@ Latches::latchTimeGivenToStartpoint(const Path *d_path,
   }
 }
 
-LatchEnableState
-Latches::latchEnableState(const LatchEnable &word, const Instance *inst,
-                          const Mode *mode, Vertex *&enable_vertex) const
+void
+Latches::latchDtoQEnable(const Edge *d_q_edge,
+                         const Instance *inst,
+                         const Mode *mode,
+                         // Return values.
+                         Vertex *&enable_vertex,
+                         const RiseFall *&enable_rf,
+                         LatchEnableState &state) const
 {
-  const Pin *pin = word.enable() ? network_->findPin(inst, word.enable()) : nullptr;
-  enable_vertex = pin ? graph_->pinLoadVertex(pin) : nullptr;
-  if (!pin || mode->sdc()->isDisabledConstraint(pin))
-    return LatchEnableState::open;
-  Sim *sim = mode->sim();
-  LogicValue value = word.enableFunc() ? sim->evalExpr(word.enableFunc(), inst) : sim->simValue(pin);
-  if (value == LogicValue::unknown)
-    return LatchEnableState::enabled;
-  if (value == LogicValue::zero || value == LogicValue::fall)
-    return LatchEnableState::closed;
-  return LatchEnableState::open;
+  enable_vertex = nullptr;
+  state = LatchEnableState::open;
+  LibertyCell *cell = network_->libertyCell(inst);
+  if (cell) {
+    const TimingArcSet *d_q_set = d_q_edge->timingArcSet();
+    const LibertyPort *enable_port;
+    const FuncExpr *enable_func;
+    cell->latchEnable(d_q_set, enable_port, enable_func, enable_rf);
+    if (enable_port) {
+      const Sdc *sdc = mode->sdc();
+      Sim *sim = mode->sim();
+      Pin *enable_pin = network_->findPin(inst, enable_port);
+      if (enable_pin) {
+        enable_vertex = graph_->pinLoadVertex(enable_pin);
+        if (sdc->isDisabledConstraint(enable_pin))
+          state = LatchEnableState::open;
+        else {
+          // See if constant values in the latch enable expression force
+          // it to be continuously open or closed.
+          LogicValue enable_value = enable_func
+            ? sim->evalExpr(enable_func, inst)
+            : sim->simValue(enable_pin);
+          switch (enable_value) {
+          case LogicValue::zero:
+          case LogicValue::fall:
+            state = LatchEnableState::closed;
+            break;
+          case LogicValue::one:
+          case LogicValue::rise:
+            state = LatchEnableState::open;
+            break;
+          case LogicValue::unknown:
+            state = LatchEnableState::enabled;
+            break;
+          }
+        }
+      }
+    }
+  }
 }
 
 LatchEnableState
 Latches::latchDtoQState(const Edge *edge,
                         const Mode *mode) const
 {
-  if (edge->role() != TimingRole::latchDtoQ())
-    return LatchEnableState::open;
-  auto *set = edge->timingArcSet();
-  const Instance *inst = network_->instance(edge->from(graph_)->pin());
-  bool open = false;
-  for (const LatchEnable &word : set->libertyCell()->latchEnables(set)) {
-    Vertex *vertex;
-    auto state = latchEnableState(word, inst, mode, vertex);
-    if (state == LatchEnableState::enabled)
-      return state;
-    open |= state == LatchEnableState::open;
-  }
-  return open ? LatchEnableState::open : LatchEnableState::closed;
+  const Vertex *from_vertex = edge->from(graph_);
+  const Pin *from_pin = from_vertex->pin();
+  const Instance *inst = network_->instance(from_pin);
+  Vertex *enable_vertex;
+  const RiseFall *enable_rf;
+  LatchEnableState state;
+  latchDtoQEnable(edge, inst, mode, enable_vertex, enable_rf, state);
+  return state;
 }
 
 // Latch D->Q arc looks combinational when the enable pin is disabled
