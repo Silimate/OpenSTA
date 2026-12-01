@@ -818,6 +818,14 @@ Sim::isDisabledCond(Edge *edge,
                     FuncExpr *&disable_cond)
 {
   TimingArcSet *arc_set = edge->timingArcSet();
+  FuncExpr *visibility = arc_set->latchWriteVisibility();
+  if (visibility) {
+    disable_cond = visibility;
+    is_disabled = evalExpr(visibility, inst) == LogicValue::zero;
+    // An unconditional group also observes Liberty's default arc rules below.
+    if (is_disabled || arc_set->cond())
+      return;
+  }
   FuncExpr *cond = arc_set->cond();
   if (cond) {
     LogicValue cond_value = evalExpr(cond, inst);

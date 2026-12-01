@@ -1043,6 +1043,18 @@ observableLatchWrite(Bdd &bdd, const FuncExpr *read,
   return possible;
 }
 
+// Evaluate the read function with one storage bit held low or high.
+static FuncExpr *
+readWithState(const FuncExpr *read, const LibertyPort *state, bool high)
+{
+  if (read->port() == state)
+    return high ? FuncExpr::makeOne() : FuncExpr::makeZero();
+  return new FuncExpr(read->op(),
+                      read->left() ? readWithState(read->left(), state, high) : nullptr,
+                      read->right() ? readWithState(read->right(), state, high) : nullptr,
+                      read->port());
+}
+
 void
 LibertyReader::bindLatchWrites(LibertyCell *cell, const LibertyPortGroupMap &groups)
 {
@@ -1056,28 +1068,57 @@ LibertyReader::bindLatchWrites(LibertyCell *cell, const LibertyPortGroupMap &gro
   if (auto *table = cell->statetable()) {
     if (!plainDTable(*table) || !cell->sequentials().empty())
       return;
+    auto add_word = [&](LibertyPort *state, const LibertyGroup *pin) {
+      auto pins = parseTokens(pin->findAttrString("input_map"));
+      if (pins.size() != 2 || pin->findSimpleAttr("inverted_output")
+          || state->hasMembers() || !state->direction()->isInternal())
+        return false;
+      auto *clk = cell->findLibertyPort(pins[0]);
+      auto *d = cell->findLibertyPort(pins[1]);
+      if (!clk || !d || clk == d || !clk->direction()->isInput() || !d->direction()->isInput())
+        return false;
+      words.push_back({state, d, clk});
+      return true;
+    };
     for (const auto &[group, ports] : groups) {
       const auto &name = group->findAttrString("internal_node");
       if (!name.empty()) {
-        auto pins = parseTokens(group->findAttrString("input_map"));
-        if (name != table->internalPorts()[0]->name() || group->findSimpleAttr("inverted_output")
-            || pins.size() != 2)
-          return;
-        auto *clk = cell->findLibertyPort(pins[0]);
-        auto *d = cell->findLibertyPort(pins[1]);
-        if (!clk || !d || clk == d || !clk->direction()->isInput() || !d->direction()->isInput())
+        if (name != table->internalPorts()[0]->name() || group->findSimpleAttr("inverted_output"))
           return;
         for (auto *port : ports) {
-          if (port->hasMembers() || !port->direction()->isInternal())
+          if (port->isBundle()) {
+            std::set<LibertyPort*> mapped;
+            for (auto *pin : group->findSubgroups("pin")) {
+              auto members = groups.find(pin);
+              if (members == groups.end() || pin->findSimpleAttr("internal_node"))
+                return;
+              for (auto *member : members->second)
+                if (member->bundlePort() != port || !mapped.insert(member).second
+                    || !add_word(member, pin))
+                  return;
+            }
+            if (mapped.size() != static_cast<size_t>(port->size()))
+              return;
+          }
+          else if (!add_word(port, group))
             return;
-          words.push_back({port, d, clk});
         }
       }
       const auto &func = group->findAttrString("state_function");
       if (!func.empty())
-        for (auto *port : ports)
-          if (port->size() == 1)
-            reads[port].reset(parseFunc(func, "state_function", cell, group->line()));
+        for (auto *port : ports) {
+          std::unique_ptr<FuncExpr> expr(parseFunc(func, "state_function", cell, group->line()));
+          if (!expr || expr->checkSize(port))
+            return;
+          if (port->isBundle()) {
+            for (int i = 0; i < port->size(); i++) {
+              auto *member = port->findLibertyMember(i);
+              reads.try_emplace(member, std::unique_ptr<FuncExpr>(expr->bitSubExpr(i)));
+            }
+          }
+          else if (port->size() == 1)
+            reads[port] = std::move(expr);
+        }
     }
   }
   else {
@@ -1094,8 +1135,13 @@ LibertyReader::bindLatchWrites(LibertyCell *cell, const LibertyPortGroupMap &gro
     return;
   std::unique_ptr<Bdd> bdd;
   TimingArcSetSeq writes;
-  for (auto *arc : cell->timingArcSets()) {
-    if (!arc->from() || !arc->to() || arc->role() != TimingRole::combinational())
+  const bool mapped = cell->statetable() != nullptr;
+  const size_t original_count = cell->timingArcSets().size();
+  for (size_t i = 0; i < original_count; ++i) {
+    auto *arc = cell->timingArcSets()[i];
+    if (!arc->from() || !arc->to() || arc->timingType() != TimingType::combinational
+        || (arc->role() != TimingRole::combinational()
+            && !(mapped && arc->role() == TimingRole::latchDtoQ())))
       continue;
     auto *q = arc->to();
     const FuncExpr *read = q->function();
@@ -1108,6 +1154,11 @@ LibertyReader::bindLatchWrites(LibertyCell *cell, const LibertyPortGroupMap &gro
     }
     if (!read || read->port() || read->hasPort(arc->from()))
       continue;
+    if (mapped && std::ranges::any_of(read->ports(), [&](const LibertyPort *port) {
+          return !port->direction()->isInput()
+              && std::ranges::none_of(words, [&](const Word &word) { return word.state == port; });
+        }))
+      continue;
     // Mixed complementary aliases need a correlated state model.
     auto used = [&](const LibertyPort *pin) {
       return pin && (read->hasPort(pin) || (arc->cond() && arc->cond()->hasPort(pin)));
@@ -1116,30 +1167,43 @@ LibertyReader::bindLatchWrites(LibertyCell *cell, const LibertyPortGroupMap &gro
           return used(seq.output()) && used(seq.outputInv());
         }))
       continue;
-    LibertyPortSeq clocks;
+    std::map<LibertyPort*, std::unique_ptr<FuncExpr>, LibertyPortLess> owners;
     for (const auto &word : words) {
       if (word.data != arc->from() || !read->hasPort(word.state))
         continue;
       if (!bdd)
         bdd = std::make_unique<Bdd>(network_);
-      if (observableLatchWrite(*bdd, read, arc->cond(), word.state, word.clock))
-        clocks.push_back(word.clock);
+      if (observableLatchWrite(*bdd, read, arc->cond(), word.state, word.clock)) {
+        auto &visible = owners[word.clock];
+        if (mapped) {
+          auto *diff = FuncExpr::makeXor(readWithState(read, word.state, false),
+                                         readWithState(read, word.state, true));
+          visible.reset(visible ? FuncExpr::makeOr(visible.release(), diff) : diff);
+        }
+      }
     }
-    auto *owner = cell->soleWriteClock(arc, clocks);
-    if (owner && std::ranges::find(clocks, owner) != clocks.end()) {
-      // The same condition must not let a word written by another data pin drive Q.
-      if (std::ranges::any_of(words, [&](const Word &other) {
-            return other.data != arc->from() && read->hasPort(other.state)
-                && observableLatchWrite(*bdd, read, arc->cond(), other.state, owner);
-          }))
+    if (owners.empty())
+      continue;
+    if (!mapped) {
+      auto *clk = owners.begin()->first;
+      if (owners.size() != 1 || cell->soleWriteClock(arc, {clk}) != clk)
         continue;
-      for (auto *en : cell->timingArcSetsTo(q))
-        if (en->from() == owner && en->role() == TimingRole::regClkToQ()
-            && en->isRisingFallingEdge() == RiseFall::rise())
-          en->setRole(TimingRole::latchEnToQ());
-      arc->setRole(TimingRole::latchDtoQ());
-      writes.push_back(arc);
     }
+    // Only bind when every possible owner has an opening arc and accounts for this data.
+    bool supported = std::ranges::all_of(owners, [&](const auto &entry) {
+      auto *clk = entry.first;
+      const auto &enables = cell->timingArcSets(clk, q);
+      return std::ranges::any_of(enables, [](const TimingArcSet *en) {
+        return (en->role() == TimingRole::regClkToQ() || en->role() == TimingRole::latchEnToQ())
+            && en->isRisingFallingEdge() == RiseFall::rise();
+      }) && !std::ranges::any_of(words, [&](const Word &other) {
+        return other.data != arc->from() && read->hasPort(other.state)
+            && observableLatchWrite(*bdd, read, arc->cond(), other.state, clk);
+      });
+    });
+    if (supported)
+      for (auto &[clk, visible] : owners)
+        writes.push_back(cell->bindLatchWrite(arc, clk, std::move(visible)));
   }
   cell->finishLatchWrites(writes, report_, debug_);
 }

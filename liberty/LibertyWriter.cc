@@ -593,7 +593,7 @@ LibertyWriter::writePortAttrs(const LibertyPort *port)
     sta::print(stream_, "      max_capacitance : {};\n", cap_unit_->asString(limit, 3));
 
   for (TimingArcSet *arc_set : port->libertyCell()->timingArcSetsTo(port)) {
-    if (!isAutoWidthArc(port, arc_set))
+    if (!arc_set->isLatchWriteCopy() && !isAutoWidthArc(port, arc_set))
       writeTimingArcSet(arc_set);
   }
 }

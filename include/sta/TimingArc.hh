@@ -178,6 +178,10 @@ public:
   TimingArc *findTimingArc(unsigned arc_index);
   void setRole(const TimingRole *role);
   FuncExpr *cond() const { return attrs_->cond(); }
+  LibertyPort *latchWriteClock() const { return latch_write_ ? latch_write_->clock : nullptr; }
+  FuncExpr *latchWriteVisibility() const { return latch_write_ ? latch_write_->visibility.get() : nullptr; }
+  bool isLatchWriteCopy() const { return latch_write_ && latch_write_->is_copy; }
+  void setLatchWrite(LibertyPort *clock, std::unique_ptr<FuncExpr> visibility, bool is_copy);
   // Cond default is the timing arcs with no condition when there are
   // other conditional timing arcs between the same pins.
   bool isCondDefault() const { return is_cond_default_; }
@@ -230,6 +234,12 @@ protected:
   const TimingRole *role_;
   // TimingArcAttrs are shared by TimingArcSets in a bus with timing groups. 
   TimingArcAttrsPtr attrs_;
+  struct LatchWrite {
+    LibertyPort *clock;
+    std::unique_ptr<FuncExpr> visibility;
+    bool is_copy;
+  };
+  std::unique_ptr<LatchWrite> latch_write_;
   TimingArcSeq arcs_;
   bool is_cond_default_;
   size_t index_;

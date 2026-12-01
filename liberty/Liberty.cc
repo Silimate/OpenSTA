@@ -1747,14 +1747,38 @@ LibertyCell::soleWriteClock(TimingArcSet *d_to_q, const LibertyPortSeq &word_clo
   return owner && (!multiple || hasLiteral(d_to_q->cond(), owner, true)) ? owner : nullptr;
 }
 
+TimingArcSet *
+LibertyCell::bindLatchWrite(TimingArcSet *source, LibertyPort *clock,
+                            std::unique_ptr<FuncExpr> visibility)
+{
+  TimingArcSet *write = source;
+  if (source->latchWriteClock()) {
+    write = makeTimingArcSet(source->from(), source->to(), source->relatedOut(),
+                             TimingRole::latchDtoQ(), source->attrs_);
+    for (TimingArc *arc : source->arcs())
+      new TimingArc(write, arc->fromEdge(), arc->toEdge(), arc->model());
+    write->setIsCondDefault(source->isCondDefault());
+  }
+  else
+    write->setRole(TimingRole::latchDtoQ());
+  if (visibility && source->cond())
+    visibility.reset(FuncExpr::makeAnd(visibility.release(), source->cond()->copy()));
+  write->setLatchWrite(clock, std::move(visibility), write != source);
+  for (auto *en : timingArcSets(clock, source->to()))
+    if (en->role() == TimingRole::regClkToQ() && en->isRisingFallingEdge() == RiseFall::rise())
+      en->setRole(TimingRole::latchEnToQ());
+  return write;
+}
+
 void
 LibertyCell::finishLatchWrites(const TimingArcSetSeq &writes, Report *report, Debug *debug)
 {
   if (!writes.empty()) {
-    makeLatchEnables(writes, report, debug);
-    // Scene matching indexes arc sets by role, which has just changed.
+    // Include new write arcs in the pin indexes and the role-based scene index.
+    port_timing_arc_set_map_.clear();
     timing_arc_set_set_.clear();
-    timing_arc_set_set_.insert(timing_arc_sets_.begin(), timing_arc_sets_.end());
+    makeTimingArcPortMaps();
+    makeLatchEnables(writes, report, debug);
   }
 }
 
@@ -1773,8 +1797,9 @@ LibertyCell::makeLatchEnables(const TimingArcSetSeq &arc_sets,
         LibertyPort *d = d_to_q->from();
         LibertyPort *q = d_to_q->to();
         const auto *func = q->function();
-        const LibertyPort *owner = clock_gate_type_ != ClockGateType::none || (func && func->port())
-          ? nullptr : soleWriteClock(d_to_q);
+        const LibertyPort *owner = d_to_q->latchWriteClock();
+        if (!owner && clock_gate_type_ == ClockGateType::none && !(func && func->port()))
+          owner = soleWriteClock(d_to_q);
         // One en_to_q per enable port; d shared by latches with separate enables has several.
         TimingArcSetSeq en_to_qs;
         for (TimingArcSet *arc_to_q : timingArcSetsTo(q)) {
@@ -1966,7 +1991,7 @@ LibertyCell::inferLatchRoles(Report *report,
                     || d_to_q->sense() == TimingSense::negative_unate))
                // Previously identified as D->Q arc.
                || d_to_q_role == TimingRole::latchDtoQ())
-              && condMatch(en_to_q, d_to_q)) {
+              && !d_to_q->latchWriteClock() && condMatch(en_to_q, d_to_q)) {
             LibertyPort *d = d_to_q->from();
             const RiseFall *en_rf = en_to_q->isRisingFallingEdge();
             if (en_rf) {

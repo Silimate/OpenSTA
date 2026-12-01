@@ -326,6 +326,13 @@ LibLoader::readArcSet(LibertyCell *cell)
   // Replay resolved arcs (do not re-infer via LibertyBuilder).
   TimingArcSet *set = cell->makeTimingArcSet(from, to, related_out, role, attrs);
 
+  if (role == TimingRole::latchDtoQ()) {
+    if (LibertyPort *clock = readPortRef(cell)) {
+      bool is_copy = r_.boolean();
+      set->setLatchWrite(clock, std::unique_ptr<FuncExpr>(readFuncExpr(cell)), is_copy);
+    }
+  }
+
   // slot 0/1 = rise/fall model from attrs; 0xFF = no model.
   uint32_t arc_count = r_.u32();
   for (uint32_t i = 0; i < arc_count; i++) {

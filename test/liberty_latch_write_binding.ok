@@ -8,6 +8,9 @@ a/S0 -> qa: read@187.0
 e/S -> qe: read@187.0
 a/D -> qa: word0@201.8
 e/D -> qe: word0@201.8
+b/D1 -> q1: word0@202.0
+shared latch phases passed
+shared latch SDF passed
 libdb
 D to QB roles: {Latch D to Q} {Latch D to Q} combinational
 Separate-data D0 to Q: unguarded=combinational, selected=Latch D to Q
@@ -18,3 +21,19 @@ a/S0 -> qa: read@187.0
 e/S -> qe: read@187.0
 a/D -> qa: word0@201.8
 e/D -> qe: word0@201.8
+b/D1 -> q1: word0@202.0
+shared latch phases passed
+shared latch SDF passed
+stadb
+D to QB roles: {Latch D to Q} {Latch D to Q} combinational
+Separate-data D0 to Q: unguarded=combinational, selected=Latch D to Q
+a/D -> qa: no path
+e/D -> qe: no path
+a/D -> qa: word1@201.8
+a/S0 -> qa: read@187.0
+e/S -> qe: read@187.0
+a/D -> qa: word0@201.8
+e/D -> qe: word0@201.8
+b/D1 -> q1: word0@202.0
+shared latch phases passed
+shared latch SDF passed
