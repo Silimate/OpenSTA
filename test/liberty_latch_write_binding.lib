@@ -35,7 +35,7 @@ library (write_binding) {
     statetable ("CP0 D", "BIT") {
       table : "H L : - : L, H H : - : H, L - : - : N";
     }
-    pin (W0) { direction : internal; internal_node : BIT; input_map : "CP0 D"; }
+    pin (W0) { direction : internal; internal_node : BIT; input_map : "CP0 D"; inverted_output : false; }
     pin (W1) { direction : internal; internal_node : BIT; input_map : "CP1 D"; }
     pin (CP0) { direction : input; clock : true; }
     pin (CP1) { direction : input; clock : true; }
@@ -193,13 +193,14 @@ library (write_binding) {
     }
     bundle (FIRST) {
       direction : internal; members ("Z0", "A0"); internal_node : BIT;
+      inverted_output : false;
       pin (Z0) { input_map : "CP0 D0"; }
       pin (A0) { input_map : "CP0 D1"; }
     }
     bundle (SECOND) {
       direction : internal; members ("Z1", "A1"); internal_node : BIT;
       pin (Z1) { input_map : "CP1 D0"; }
-      pin (A1) { input_map : "CP1 D1"; }
+      pin (A1) { input_map : "CP1 D1"; inverted_output : false; }
     }
     bundle (OUT) {
       direction : output; members ("Q0", "Q1");

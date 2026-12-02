@@ -1066,9 +1066,13 @@ LibertyReader::bindLatchWrites(LibertyCell *cell, const LibertyPortGroupMap &gro
   if (auto *table = cell->statetable()) {
     if (!plainDTable(*table) || !cell->sequentials().empty())
       return;
+    auto may_invert_output = [](const LibertyGroup *group) {
+      const auto *attr = group->findSimpleAttr("inverted_output");
+      return attr && attr->stringValue() != "false";
+    };
     auto add_word = [&](LibertyPort *state, const LibertyGroup *pin) {
       auto pins = parseTokens(pin->findAttrString("input_map"));
-      if (pins.size() != 2 || pin->findSimpleAttr("inverted_output")
+      if (pins.size() != 2 || may_invert_output(pin)
           || state->hasMembers() || !state->direction()->isInternal())
         return false;
       auto *clk = cell->findLibertyPort(pins[0]);
@@ -1081,7 +1085,7 @@ LibertyReader::bindLatchWrites(LibertyCell *cell, const LibertyPortGroupMap &gro
     for (const auto &[group, ports] : groups) {
       const auto &name = group->findAttrString("internal_node");
       if (!name.empty()) {
-        if (name != table->internalPorts()[0]->name() || group->findSimpleAttr("inverted_output"))
+        if (name != table->internalPorts()[0]->name() || may_invert_output(group))
           return;
         for (auto *port : ports) {
           if (port->isBundle()) {
