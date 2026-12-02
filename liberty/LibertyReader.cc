@@ -1024,25 +1024,6 @@ plainDTable(const Statetable &table)
       && has(In::high, In::low, Out::low) && has(In::high, In::high, Out::high);
 }
 
-static bool
-observableLatchWrite(Bdd &bdd, const FuncExpr *read,
-                     const FuncExpr *when, const LibertyPort *state, const LibertyPort *clock)
-{
-  auto *mgr = bdd.cuddMgr();
-  auto *output = bdd.funcBdd(read);
-  auto *diff = Cudd_bddBooleanDiff(mgr, output, Cudd_NodeReadIndex(bdd.ensureNode(state)));
-  Cudd_Ref(diff);
-  auto *cond = when ? bdd.funcBdd(when) : nullptr;
-  // The arc can pass data only where when, open clock, and state sensitivity coincide.
-  bool possible = !Cudd_bddLeqUnless(mgr, cond ? cond : Cudd_ReadOne(mgr),
-                                    Cudd_Not(bdd.ensureNode(clock)), Cudd_Not(diff));
-  if (cond)
-    Cudd_RecursiveDeref(mgr, cond);
-  Cudd_RecursiveDeref(mgr, diff);
-  Cudd_RecursiveDeref(mgr, output);
-  return possible;
-}
-
 // Evaluate the read function with one storage bit held low or high.
 static FuncExpr *
 readWithState(const FuncExpr *read, const LibertyPort *state, bool high)
@@ -1053,6 +1034,23 @@ readWithState(const FuncExpr *read, const LibertyPort *state, bool high)
                       read->left() ? readWithState(read->left(), state, high) : nullptr,
                       read->right() ? readWithState(read->right(), state, high) : nullptr,
                       read->port());
+}
+
+// Return the exact instance guard when this word can affect Q while its clock is high.
+static std::unique_ptr<FuncExpr>
+latchWriteGuard(Bdd &bdd, const FuncExpr *read, FuncExpr *when,
+                const LibertyPort *state, LibertyPort *clock)
+{
+  auto guard = std::unique_ptr<FuncExpr>(FuncExpr::makeXor(readWithState(read, state, false),
+                                                          readWithState(read, state, true)));
+  if (when)
+    guard.reset(FuncExpr::makeAnd(guard.release(), when->copy()));
+  if (guard->hasPort(clock))
+    guard.reset(FuncExpr::makeAnd(FuncExpr::makePort(clock), guard.release()));
+  auto *node = bdd.funcBdd(guard.get());
+  bool possible = node != Cudd_ReadLogicZero(bdd.cuddMgr());
+  Cudd_RecursiveDeref(bdd.cuddMgr(), node);
+  return possible ? std::move(guard) : nullptr;
 }
 
 void
@@ -1145,13 +1143,8 @@ LibertyReader::bindLatchWrites(LibertyCell *cell, const LibertyPortGroupMap &gro
       continue;
     auto *q = arc->to();
     const FuncExpr *read = q->function();
-    if (!read) {
-      auto it = reads.find(q);
-      if (it == reads.end())
-        it = reads.find(q->bundlePort());
-      if (it != reads.end())
-        read = it->second.get();
-    }
+    if (!read && reads.contains(q))
+      read = reads.at(q).get();
     if (!read || read->port() || read->hasPort(arc->from()))
       continue;
     if (mapped && std::ranges::any_of(read->ports(), [&](const LibertyPort *port) {
@@ -1173,13 +1166,10 @@ LibertyReader::bindLatchWrites(LibertyCell *cell, const LibertyPortGroupMap &gro
         continue;
       if (!bdd)
         bdd = std::make_unique<Bdd>(network_);
-      if (observableLatchWrite(*bdd, read, arc->cond(), word.state, word.clock)) {
+      if (auto guard = latchWriteGuard(*bdd, read, arc->cond(), word.state, word.clock)) {
         auto &visible = owners[word.clock];
-        if (mapped) {
-          auto *diff = FuncExpr::makeXor(readWithState(read, word.state, false),
-                                         readWithState(read, word.state, true));
-          visible.reset(visible ? FuncExpr::makeOr(visible.release(), diff) : diff);
-        }
+        if (mapped)
+          visible.reset(visible ? FuncExpr::makeOr(visible.release(), guard.release()) : guard.release());
       }
     }
     if (owners.empty())
@@ -1198,7 +1188,7 @@ LibertyReader::bindLatchWrites(LibertyCell *cell, const LibertyPortGroupMap &gro
             && en->isRisingFallingEdge() == RiseFall::rise();
       }) && !std::ranges::any_of(words, [&](const Word &other) {
         return other.data != arc->from() && read->hasPort(other.state)
-            && observableLatchWrite(*bdd, read, arc->cond(), other.state, clk);
+            && latchWriteGuard(*bdd, read, arc->cond(), other.state, clk);
       });
     });
     if (supported)

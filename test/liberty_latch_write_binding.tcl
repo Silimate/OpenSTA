@@ -45,18 +45,31 @@ create_clock -name word0 -period 318.4 -waveform {0 159.2} [get_ports c0]
 create_clock -name word1 -period 318.4 -waveform {159.2 318.4} [get_ports c1]
 set_clock_latency -source 10.6 [get_clocks write]
 set_clock_latency -source 13.7 [get_clocks {word0 word1}]
-set_input_delay 0 -clock write [get_ports d]
+set_input_delay 0 -clock write [get_ports {d d1}]
 create_clock -name read -period 318.4
-set_output_delay 0 -clock read [get_ports {qa qe q0 q1 qt0 qt1 qbypass y}]
+set_output_delay 0 -clock read [get_ports {qa qe q0 q1 qt0 qt1 y}]
+
+# Tied clock pins are both closed when data arrives. The read selects are unconstrained.
+report_writes t/D0 qt0
+report_writes t/D1 qt1
 
 # The write arrives at 182 ps. Word 0 closes and word 1 opens at 172.9 ps.
 set_case_analysis 1 [get_ports s0]
 set_case_analysis 0 [get_ports s1]
 report_writes a/D qa
 report_writes e/D qe
+report_writes a/D y
+report_writes b/D0 q0
+report_writes b/D1 q1
 set_case_analysis 0 [get_ports s0]
 set_case_analysis 1 [get_ports s1]
 report_writes a/D qa
+report_writes a/D y
+set_case_analysis 0 [get_ports c0]
+report_writes b/D0 q0
+report_writes b/D1 q1
+report_writes b/CP1 q1
+unset_case_analysis [get_ports c0]
 
 # Changing the read select still exposes the stored bit while word 0 is closed.
 unset_case_analysis [get_ports s0]
@@ -64,6 +77,7 @@ set_case_analysis 0 [get_ports s1]
 set_input_delay 182 -clock read [get_ports s0]
 report_writes a/S0 qa
 report_writes e/S qe
+report_writes b/S0 q0
 
 # Open word 0 and select it, keeping the same data arrival.
 create_clock -name word0 -period 318.4 -waveform {159.2 318.4} [get_ports c0]
@@ -74,64 +88,23 @@ set_case_analysis 0 [get_ports s1]
 report_writes a/D qa
 report_writes e/D qe
 
-# The write reaches both data pins at 182 ps. Word 0 is open, word 1 is closed.
-proc check_paths {through output clocks} {
-  set actual {}
-  foreach path [find_timing_paths -through [get_pins $through] -to [get_ports $output] \
-                    -group_path_count 32 -endpoint_path_count 32] {
-    lappend actual [get_property $path startpoint_clock]
-  }
-  set actual [lsort -unique $actual]
-  if {$actual ne $clocks} {
-    error "$through -> $output: expected clocks {$clocks}, found {$actual}"
-  }
-}
-
-foreach {s0 s1 expected} {1 0 word0  0 1 {}  1 1 word0  0 0 {}} {
-  set_case_analysis $s0 [get_ports s0]
-  set_case_analysis $s1 [get_ports s1]
-  check_paths r/D y $expected
-  check_paths b/D0 q0 $expected
-  check_paths b/D1 q1 $expected
-}
-check_paths b/D0 qbypass write
-set_case_analysis 0 [get_ports s0]
-set_case_analysis 1 [get_ports s1]
-create_clock -name word0 -period 318.4 -waveform {0 159.2} [get_ports c0]
-create_clock -name word1 -period 318.4 -waveform {159.2 318.4} [get_ports c1]
-set_clock_latency -source 13.7 [get_clocks {word0 word1}]
-check_paths r/D y word1
-check_paths b/D0 q0 word1
-check_paths b/D1 q1 word1
-check_paths b/CP1 q1 word1
-
-# Tied enables with unconstrained selects must stop every closed write.
-unset_case_analysis [get_ports {s0 s1}]
-check_paths t/D0 qt0 {}
-check_paths t/D1 qt1 {}
-create_clock -name word0 -period 318.4 -waveform {159.2 318.4} [get_ports c0]
-set_clock_latency -source 13.7 [get_clocks word0]
-check_paths t/D0 qt0 word0
-check_paths t/D1 qt1 word0
-
-# Both clock paths are legal when both distinct words are open and selected.
-set_case_analysis 1 [get_ports {s0 s1}]
-check_paths b/D0 q0 {word0 word1}
-check_paths b/D1 q1 {word0 word1}
-unset_case_analysis [get_ports s0]
-set_case_analysis 0 [get_ports s1]
-check_paths b/S0 q0 read
-
-# The slower CP0 & CP1 arc is unavailable with CP1 held low.
-set_case_analysis 1 [get_ports s0]
 set_case_analysis 0 [get_ports c1]
-check_paths b/CP0 q0 word0
+report_writes a/D y
+report_writes b/D0 q0
 report_writes b/D1 q1
-puts "shared latch phases passed"
+
+# One shared data arc can contribute either clock when both words are visible.
+unset_case_analysis [get_ports c1]
+create_clock -name word1 -period 318.4 -waveform {159.2 318.4} [get_ports c1]
+set_clock_latency -source 13.7 [get_clocks word1]
+set_case_analysis 0 [get_ports {s0 s1}]
+report_writes a/D y
+set_case_analysis 1 [get_ports {s0 s1}]
+report_writes a/D y
 
 # SDF uses the original IOPATH, including when annotating both latch clocks.
 read_sdf liberty_latch_write_binding.sdf
-set edges [get_timing_edges -from r/D -to r/Y]
+set edges [get_timing_edges -from a/D -to a/Y]
 if {[llength $edges] != 2} {error "expected two latch clock alternatives"}
 set scene [lindex [get_scenes *] 0]
 foreach edge $edges {

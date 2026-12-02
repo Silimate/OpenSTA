@@ -1761,8 +1761,6 @@ LibertyCell::bindLatchWrite(TimingArcSet *source, LibertyPort *clock,
   }
   else
     write->setRole(TimingRole::latchDtoQ());
-  if (visibility && source->cond())
-    visibility.reset(FuncExpr::makeAnd(visibility.release(), source->cond()->copy()));
   write->setLatchWrite(clock, std::move(visibility), write != source);
   for (auto *en : timingArcSets(clock, source->to()))
     if (en->role() == TimingRole::regClkToQ() && en->isRisingFallingEdge() == RiseFall::rise())
