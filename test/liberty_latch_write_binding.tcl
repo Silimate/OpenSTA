@@ -47,7 +47,7 @@ set_clock_latency -source 10.6 [get_clocks write]
 set_clock_latency -source 13.7 [get_clocks {word0 word1}]
 set_input_delay 0 -clock write [get_ports {d d1}]
 create_clock -name read -period 318.4
-set_output_delay 0 -clock read [get_ports {qa qe q0 q1 qt0 qt1 y}]
+set_output_delay 0 -clock read [get_ports {qa qi qe q0 q1 qt0 qt1 y}]
 
 # Tied clock pins are both closed when data arrives. The read selects are unconstrained.
 report_writes t/D0 qt0
@@ -58,6 +58,7 @@ set_case_analysis 1 [get_ports s0]
 set_case_analysis 0 [get_ports s1]
 report_writes a/D qa
 report_writes e/D qe
+report_writes i/D qi
 report_writes a/D y
 report_writes b/D0 q0
 report_writes b/D1 q1
@@ -69,6 +70,7 @@ set_case_analysis 0 [get_ports c0]
 report_writes b/D0 q0
 report_writes b/D1 q1
 report_writes b/CP1 q1
+report_writes i/D qi
 unset_case_analysis [get_ports c0]
 
 # Changing the read select still exposes the stored bit while word 0 is closed.
@@ -87,11 +89,23 @@ set_case_analysis 1 [get_ports s0]
 set_case_analysis 0 [get_ports s1]
 report_writes a/D qa
 report_writes e/D qe
+report_writes i/D qi
 
 set_case_analysis 0 [get_ports c1]
 report_writes a/D y
 report_writes b/D0 q0
 report_writes b/D1 q1
+
+# The inverting read cancels the inverted storage polarity.
+set transitions {}
+set scene [lindex [get_scenes *] 0]
+foreach edge [get_timing_edges -from i/D -to i/QB] {
+  foreach arc [$edge timing_arcs] {
+    set delay [format %.1f [expr {[$edge arc_delay $arc $scene max] * 1e12}]]
+    lappend transitions "[$arc from_edge_name]->[$arc to_edge_name]@$delay"
+  }
+}
+puts "inverted word D to QB transitions: [lsort -unique $transitions]"
 
 # One shared data arc can contribute either clock when both words are visible.
 unset_case_analysis [get_ports c1]
@@ -127,4 +141,23 @@ if {![info exists binding_libdb] && ![info exists binding_stadb]} {
   write_lib_db [get_libs write_binding] $db
   puts [stadb_run "set binding_libdb [list $db]\nsource liberty_latch_write_binding.tcl" warm]
   puts [stadb_run "set binding_stadb [list $snapshot]\nsource liberty_latch_write_binding.tcl" snapshot]
+
+  # Change one property of the inverted cell and check its imported D arc.
+  set check {
+    read_verilog liberty_latch_write_binding.v
+    link_design top
+    puts [lmap edge [get_timing_edges -from i/D -to i/QB] {$edge role}]
+  }
+  set source [stadb_contents liberty_latch_write_binding.lib]
+  foreach {variant before after} {
+    wrong_polarity {inverted_output : true} {inverted_output : false}
+    duplicate_word {"CP1 D"; inverted_output : true} {"CP0 D"; inverted_output : true}
+  } {
+    set file [make_result_file "liberty_latch_write_binding.$variant.lib"]
+    set out [open $file w]
+    puts $out [string map [list $before $after] $source]
+    close $out
+    set roles [stadb_run "read_liberty [list $file]\n$check" $variant]
+    puts "$variant D to QB: $roles"
+  }
 }

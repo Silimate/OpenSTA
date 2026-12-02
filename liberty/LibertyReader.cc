@@ -1005,14 +1005,14 @@ LibertyReader::readCell(LibertyCell *cell,
 }
 
 // Accept the common scalar mapped D latch only. Unrecognized tables retain legacy timing.
-static bool
-plainDTable(const Statetable &table)
+static TimingSense
+latchDataSense(const Statetable &table)
 {
   using In = StateInputValue;
   using Out = StateInternalValue;
   const auto &rows = table.table();
   if (table.internalPorts().size() != 1 || rows.size() != 3)
-    return false;
+    return TimingSense::unknown;
   auto has = [&](In clk, In data, Out next) {
     return std::ranges::any_of(rows, [&](const auto &row) {
       return row.inputValues() == StateInputValues{clk, data}
@@ -1020,8 +1020,13 @@ plainDTable(const Statetable &table)
           && row.nextValues() == StateInternalValues{next};
     });
   };
-  return has(In::low, In::dont_care, Out::hold)
-      && has(In::high, In::low, Out::low) && has(In::high, In::high, Out::high);
+  if (has(In::low, In::dont_care, Out::hold)) {
+    if (has(In::high, In::low, Out::low) && has(In::high, In::high, Out::high))
+      return TimingSense::positive_unate;
+    if (has(In::high, In::low, Out::high) && has(In::high, In::high, Out::low))
+      return TimingSense::negative_unate;
+  }
+  return TimingSense::unknown;
 }
 
 // Evaluate the read function with one storage bit held low or high.
@@ -1064,20 +1069,26 @@ LibertyReader::bindLatchWrites(LibertyCell *cell, const LibertyPortGroupMap &gro
   std::vector<Word> words;
   std::map<const ConcretePort*, std::unique_ptr<FuncExpr>> reads;
   if (auto *table = cell->statetable()) {
-    if (!plainDTable(*table) || !cell->sequentials().empty())
+    const auto sense = latchDataSense(*table);
+    if (sense == TimingSense::unknown || !cell->sequentials().empty())
       return;
-    auto may_invert_output = [](const LibertyGroup *group) {
-      const auto *attr = group->findSimpleAttr("inverted_output");
-      return attr && attr->stringValue() != "false";
-    };
-    auto add_word = [&](LibertyPort *state, const LibertyGroup *pin) {
+    const bool inverted = sense == TimingSense::negative_unate;
+    std::set<std::pair<LibertyPort*, LibertyPort*>> inverted_inputs;
+    auto add_word = [&](LibertyPort *state, const LibertyGroup *pin, const LibertyGroup *bundle) {
+      const auto *polarity = pin->findSimpleAttr("inverted_output");
+      if (!polarity && bundle)
+        polarity = bundle->findSimpleAttr("inverted_output");
+      if (polarity && polarity->stringValue() != (inverted ? "true" : "false"))
+        return false;
       auto pins = parseTokens(pin->findAttrString("input_map"));
-      if (pins.size() != 2 || may_invert_output(pin)
-          || state->hasMembers() || !state->direction()->isInternal())
+      if (pins.size() != 2 || state->hasMembers() || !state->direction()->isInternal())
         return false;
       auto *clk = cell->findLibertyPort(pins[0]);
       auto *d = cell->findLibertyPort(pins[1]);
       if (!clk || !d || clk == d || !clk->direction()->isInput() || !d->direction()->isInput())
+        return false;
+      // Cofactors assume independently stored bits, so keep aliased inverted mappings unbound.
+      if (inverted && !inverted_inputs.emplace(clk, d).second)
         return false;
       words.push_back({state, d, clk});
       return true;
@@ -1085,7 +1096,7 @@ LibertyReader::bindLatchWrites(LibertyCell *cell, const LibertyPortGroupMap &gro
     for (const auto &[group, ports] : groups) {
       const auto &name = group->findAttrString("internal_node");
       if (!name.empty()) {
-        if (name != table->internalPorts()[0]->name() || may_invert_output(group))
+        if (name != table->internalPorts()[0]->name())
           return;
         for (auto *port : ports) {
           if (port->isBundle()) {
@@ -1096,13 +1107,13 @@ LibertyReader::bindLatchWrites(LibertyCell *cell, const LibertyPortGroupMap &gro
                 return;
               for (auto *member : members->second)
                 if (member->bundlePort() != port || !mapped.insert(member).second
-                    || !add_word(member, pin))
+                    || !add_word(member, pin, group))
                   return;
             }
             if (mapped.size() != static_cast<size_t>(port->size()))
               return;
           }
-          else if (!add_word(port, group))
+          else if (!add_word(port, group, nullptr))
             return;
         }
       }
