@@ -52,6 +52,10 @@ Timing arcs
   combinational
   ^ -> v
   v -> ^
+ D -> Q
+  Latch D to Q
+  ^ -> v
+  v -> ^
 Cell COMPLEMENT_LATCH
 Library statetable_latch
 File liberty_statetable_latch.lib

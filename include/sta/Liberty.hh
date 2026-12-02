@@ -632,6 +632,8 @@ public:
   void setSceneCell(LibertyCell *scene_cell,
                     size_t lib_ap_index);
   LibertyPort *soleWriteClock(TimingArcSet *d_to_q, const LibertyPortSeq &word_clocks = {}) const;
+  TimingArcSet *bindLatchWrite(TimingArcSet *source, LibertyPort *clock,
+                               std::unique_ptr<FuncExpr> visibility);
   void finishLatchWrites(const TimingArcSetSeq &writes, Report *report, Debug *debug);
   // Call after cell is finished being constructed.
   void finish(bool infer_latches,

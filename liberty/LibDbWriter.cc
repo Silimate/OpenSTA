@@ -307,6 +307,13 @@ LibWriter::writeArcSet(TimingArcSet *set)
   writePortRef(set->relatedOut());
   w_.str(set->role()->to_string());
   writeAttrs(set);
+  if (set->role() == TimingRole::latchDtoQ()) {
+    writePortRef(set->latchWriteClock());
+    if (set->latchWriteClock()) {
+      w_.boolean(set->isLatchWriteCopy());
+      writeFuncExpr(set->latchWriteVisibility());
+    }
+  }
 
   // Each arc: edge names + which attrs model to use (0=rise, 1=fall, 0xFF=none).
   const TimingArcSeq &arcs = set->arcs();

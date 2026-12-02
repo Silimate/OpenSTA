@@ -368,7 +368,7 @@ SdfWriter::writeIopaths(const Instance *inst,
             || role == TimingRole::regClkToQ()
             || role == TimingRole::regSetClr()
             || role == TimingRole::latchEnToQ()
-            || role == TimingRole::latchDtoQ()) {
+            || (role == TimingRole::latchDtoQ() && !edge->timingArcSet()->isLatchWriteCopy())) {
           Vertex *to_vertex = edge->to(graph_);
           Pin *to_pin = to_vertex->pin();
           if (!inst_header) {

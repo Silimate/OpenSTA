@@ -317,6 +317,12 @@ TimingArcSet::setRole(const TimingRole *role)
 }
 
 void
+TimingArcSet::setLatchWrite(LibertyPort *clock, std::unique_ptr<FuncExpr> visibility, bool is_copy)
+{
+  latch_write_ = std::make_unique<LatchWrite>(clock, std::move(visibility), is_copy);
+}
+
+void
 TimingArcSet::setIndex(size_t index)
 {
   index_ = index;
@@ -394,7 +400,9 @@ bool
 TimingArcSet::equiv(const TimingArcSet *set1,
                     const TimingArcSet *set2)
 {
-  return LibertyPort::equiv(set1->from(), set2->from())
+  return LibertyPort::equiv(set1->latchWriteClock(), set2->latchWriteClock())
+    && FuncExpr::equiv(set1->latchWriteVisibility(), set2->latchWriteVisibility())
+    && LibertyPort::equiv(set1->from(), set2->from())
     && LibertyPort::equiv(set1->to(), set2->to())
     && set1->role() == set2->role()
     && FuncExpr::equiv(set1->cond(), set2->cond())
@@ -435,6 +443,8 @@ bool
 timingArcSetLess(const TimingArcSet *set1,
                  const TimingArcSet *set2)
 {
+  if (!LibertyPort::equiv(set1->latchWriteClock(), set2->latchWriteClock()))
+    return LibertyPort::less(set1->latchWriteClock(), set2->latchWriteClock());
   LibertyPort *from1 = set1->from();
   LibertyPort *from2 = set2->from();
   if (LibertyPort::equiv(from1, from2)) {

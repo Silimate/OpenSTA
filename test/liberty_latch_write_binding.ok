@@ -1,20 +1,78 @@
 Liberty
 D to QB roles: {Latch D to Q} {Latch D to Q} combinational
 Separate-data D0 to Q: unguarded=combinational, selected=Latch D to Q
+t/D0 -> qt0: no path
+t/D1 -> qt1: no path
 a/D -> qa: no path
 e/D -> qe: no path
+a/D -> y: no path
+b/D0 -> q0: no path
+b/D1 -> q1: no path
 a/D -> qa: word1@201.8
+a/D -> y: word1@202.0
+b/D0 -> q0: word1@202.0
+b/D1 -> q1: word1@202.0
+b/CP1 -> q1: word1@184.9
 a/S0 -> qa: read@187.0
 e/S -> qe: read@187.0
+b/S0 -> q0: read@187.0
 a/D -> qa: word0@201.8
 e/D -> qe: word0@201.8
+a/D -> y: word0@202.0
+b/D0 -> q0: word0@202.0
+b/D1 -> q1: word0@202.0
+a/D -> y: no path
+a/D -> y: word0@202.0, word1@202.0
+shared latch SDF passed
 libdb
 D to QB roles: {Latch D to Q} {Latch D to Q} combinational
 Separate-data D0 to Q: unguarded=combinational, selected=Latch D to Q
+t/D0 -> qt0: no path
+t/D1 -> qt1: no path
 a/D -> qa: no path
 e/D -> qe: no path
+a/D -> y: no path
+b/D0 -> q0: no path
+b/D1 -> q1: no path
 a/D -> qa: word1@201.8
+a/D -> y: word1@202.0
+b/D0 -> q0: word1@202.0
+b/D1 -> q1: word1@202.0
+b/CP1 -> q1: word1@184.9
 a/S0 -> qa: read@187.0
 e/S -> qe: read@187.0
+b/S0 -> q0: read@187.0
 a/D -> qa: word0@201.8
 e/D -> qe: word0@201.8
+a/D -> y: word0@202.0
+b/D0 -> q0: word0@202.0
+b/D1 -> q1: word0@202.0
+a/D -> y: no path
+a/D -> y: word0@202.0, word1@202.0
+shared latch SDF passed
+stadb
+D to QB roles: {Latch D to Q} {Latch D to Q} combinational
+Separate-data D0 to Q: unguarded=combinational, selected=Latch D to Q
+t/D0 -> qt0: no path
+t/D1 -> qt1: no path
+a/D -> qa: no path
+e/D -> qe: no path
+a/D -> y: no path
+b/D0 -> q0: no path
+b/D1 -> q1: no path
+a/D -> qa: word1@201.8
+a/D -> y: word1@202.0
+b/D0 -> q0: word1@202.0
+b/D1 -> q1: word1@202.0
+b/CP1 -> q1: word1@184.9
+a/S0 -> qa: read@187.0
+e/S -> qe: read@187.0
+b/S0 -> q0: read@187.0
+a/D -> qa: word0@201.8
+e/D -> qe: word0@201.8
+a/D -> y: word0@202.0
+b/D0 -> q0: word0@202.0
+b/D1 -> q1: word0@202.0
+a/D -> y: no path
+a/D -> y: word0@202.0, word1@202.0
+shared latch SDF passed

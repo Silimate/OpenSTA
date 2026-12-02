@@ -15,15 +15,24 @@ proc report_writes {pin port} {
   }
 }
 
-if {[info exists binding_libdb]} {
-  read_lib_db $binding_libdb
-  puts "libdb"
+if {[info exists binding_stadb]} {
+  read_sta_db $binding_stadb
+  puts "stadb"
 } else {
-  read_liberty liberty_latch_write_binding.lib
-  puts "Liberty"
+  if {[info exists binding_libdb]} {
+    read_lib_db $binding_libdb
+    puts "libdb"
+  } else {
+    read_liberty liberty_latch_write_binding.lib
+    puts "Liberty"
+  }
+  read_verilog liberty_latch_write_binding.v
+  link_design top
+  if {![info exists binding_libdb]} {
+    set snapshot [make_result_file "liberty_latch_write_binding.stadb"]
+    write_sta_db $snapshot
+  }
 }
-read_verilog liberty_latch_write_binding.v
-link_design top
 # With both read selects low, changing the stored word cannot affect QB.
 puts "D to QB roles: [lsort [lmap edge [get_timing_edges -from a/D -to a/QB] { $edge role }]]"
 set split_roles {}
@@ -36,18 +45,31 @@ create_clock -name word0 -period 318.4 -waveform {0 159.2} [get_ports c0]
 create_clock -name word1 -period 318.4 -waveform {159.2 318.4} [get_ports c1]
 set_clock_latency -source 10.6 [get_clocks write]
 set_clock_latency -source 13.7 [get_clocks {word0 word1}]
-set_input_delay 0 -clock write [get_ports d]
+set_input_delay 0 -clock write [get_ports {d d1}]
 create_clock -name read -period 318.4
-set_output_delay 0 -clock read [get_ports {qa qe}]
+set_output_delay 0 -clock read [get_ports {qa qe q0 q1 qt0 qt1 y}]
+
+# Tied clock pins are both closed when data arrives. The read selects are unconstrained.
+report_writes t/D0 qt0
+report_writes t/D1 qt1
 
 # The write arrives at 182 ps. Word 0 closes and word 1 opens at 172.9 ps.
 set_case_analysis 1 [get_ports s0]
 set_case_analysis 0 [get_ports s1]
 report_writes a/D qa
 report_writes e/D qe
+report_writes a/D y
+report_writes b/D0 q0
+report_writes b/D1 q1
 set_case_analysis 0 [get_ports s0]
 set_case_analysis 1 [get_ports s1]
 report_writes a/D qa
+report_writes a/D y
+set_case_analysis 0 [get_ports c0]
+report_writes b/D0 q0
+report_writes b/D1 q1
+report_writes b/CP1 q1
+unset_case_analysis [get_ports c0]
 
 # Changing the read select still exposes the stored bit while word 0 is closed.
 unset_case_analysis [get_ports s0]
@@ -55,6 +77,7 @@ set_case_analysis 0 [get_ports s1]
 set_input_delay 182 -clock read [get_ports s0]
 report_writes a/S0 qa
 report_writes e/S qe
+report_writes b/S0 q0
 
 # Open word 0 and select it, keeping the same data arrival.
 create_clock -name word0 -period 318.4 -waveform {159.2 318.4} [get_ports c0]
@@ -65,8 +88,43 @@ set_case_analysis 0 [get_ports s1]
 report_writes a/D qa
 report_writes e/D qe
 
-if {![info exists binding_libdb]} {
+set_case_analysis 0 [get_ports c1]
+report_writes a/D y
+report_writes b/D0 q0
+report_writes b/D1 q1
+
+# One shared data arc can contribute either clock when both words are visible.
+unset_case_analysis [get_ports c1]
+create_clock -name word1 -period 318.4 -waveform {159.2 318.4} [get_ports c1]
+set_clock_latency -source 13.7 [get_clocks word1]
+set_case_analysis 0 [get_ports {s0 s1}]
+report_writes a/D y
+set_case_analysis 1 [get_ports {s0 s1}]
+report_writes a/D y
+
+# SDF uses the original IOPATH, including when annotating both latch clocks.
+read_sdf liberty_latch_write_binding.sdf
+set edges [get_timing_edges -from a/D -to a/Y]
+if {[llength $edges] != 2} {error "expected two latch clock alternatives"}
+set scene [lindex [get_scenes *] 0]
+foreach edge $edges {
+  set delays {}
+  foreach arc [$edge timing_arcs] {
+    if {![$edge delay_annotated $arc $scene max]} {error "missing SDF annotation"}
+    lappend delays [format %.1f [expr {[$edge arc_delay $arc $scene max] * 1e12}]]
+  }
+  if {[lsort $delays] ne {57.0 71.0}} {error "unexpected SDF delays: $delays"}
+}
+set sdf [make_result_file "liberty_latch_write_binding.output.sdf"]
+write_sdf -no_timestamp -no_version $sdf
+if {[regexp -all {\(IOPATH D Y } [stadb_contents $sdf]] != 1} {
+  error "expected one original D to Y IOPATH"
+}
+puts "shared latch SDF passed"
+
+if {![info exists binding_libdb] && ![info exists binding_stadb]} {
   set db [make_result_file "liberty_latch_write_binding.libdb"]
   write_lib_db [get_libs write_binding] $db
   puts [stadb_run "set binding_libdb [list $db]\nsource liberty_latch_write_binding.tcl" warm]
+  puts [stadb_run "set binding_stadb [list $snapshot]\nsource liberty_latch_write_binding.tcl" snapshot]
 }
