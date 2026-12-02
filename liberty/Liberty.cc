@@ -1803,13 +1803,8 @@ LibertyCell::makeLatchEnables(const TimingArcSetSeq &arc_sets,
         for (TimingArcSet *arc_to_q : timingArcSetsTo(q)) {
           if (arc_to_q->role() == TimingRole::latchEnToQ()
               && (!owner || (arc_to_q->from() == owner && arc_to_q->isRisingFallingEdge() == RiseFall::rise()))) {
-            TimingArcSet **same_en = nullptr;
-            for (TimingArcSet *&en_to_q : en_to_qs) {
-              if (en_to_q->from() == arc_to_q->from())
-                same_en = &en_to_q;
-            }
-            // Prefer en_to_q with matching when.
-            if (same_en == nullptr)
+            auto same_en = std::ranges::find(en_to_qs, arc_to_q->from(), &TimingArcSet::from);
+            if (same_en == en_to_qs.end())
               en_to_qs.push_back(arc_to_q);
             else if (condMatch(arc_to_q, d_to_q) || !condMatch(*same_en, d_to_q))
               *same_en = arc_to_q;

@@ -35,7 +35,7 @@ library (write_binding) {
     statetable ("CP0 D", "BIT") {
       table : "H L : - : L, H H : - : H, L - : - : N";
     }
-    pin (W0) { direction : internal; internal_node : BIT; input_map : "CP0 D"; }
+    pin (W0) { direction : internal; internal_node : BIT; input_map : "CP0 D"; inverted_output : false; }
     pin (W1) { direction : internal; internal_node : BIT; input_map : "CP1 D"; }
     pin (CP0) { direction : input; clock : true; }
     pin (CP1) { direction : input; clock : true; }
@@ -106,6 +106,40 @@ library (write_binding) {
       timing () {
         related_pin : "D"; timing_sense : negative_unate;
         cell_rise (scalar) { values ("20"); } cell_fall (scalar) { values ("20"); }
+        rise_transition (scalar) { values ("2"); } fall_transition (scalar) { values ("2"); }
+      }
+    }
+  }
+
+  /* The selected word and the read output both invert. */
+  cell (INVERTED_WORDS) {
+    statetable ("CP0 D", "BIT") { table : "H L : - : H, H H : - : L, L - : - : N"; }
+    pin (CP0) { direction : input; clock : true; }
+    pin (CP1) { direction : input; clock : true; }
+    pin (S0) { direction : input; }
+    pin (S1) { direction : input; }
+    pin (D) {
+      direction : input;
+      timing () {
+        related_pin : "CP0 CP1"; timing_type : setup_falling;
+        rise_constraint (scalar) { values ("2"); } fall_constraint (scalar) { values ("2"); }
+      }
+    }
+    bundle (WORDS) {
+      direction : internal; members ("W0", "W1"); internal_node : BIT; inverted_output : true;
+      pin (W0) { input_map : "CP0 D"; }
+      pin (W1) { input_map : "CP1 D"; inverted_output : true; }
+    }
+    pin (QB) {
+      direction : output; state_function : "!((W0 S0)|(W1 S1))";
+      timing () {
+        related_pin : "CP0 CP1"; timing_type : rising_edge; when : "S0 | S1";
+        cell_rise (scalar) { values ("12"); } cell_fall (scalar) { values ("12"); }
+        rise_transition (scalar) { values ("2"); } fall_transition (scalar) { values ("2"); }
+      }
+      timing () {
+        related_pin : "D"; timing_type : combinational; timing_sense : positive_unate;
+        cell_rise (scalar) { values ("20"); } cell_fall (scalar) { values ("25"); }
         rise_transition (scalar) { values ("2"); } fall_transition (scalar) { values ("2"); }
       }
     }
@@ -193,13 +227,14 @@ library (write_binding) {
     }
     bundle (FIRST) {
       direction : internal; members ("Z0", "A0"); internal_node : BIT;
+      inverted_output : false;
       pin (Z0) { input_map : "CP0 D0"; }
       pin (A0) { input_map : "CP0 D1"; }
     }
     bundle (SECOND) {
       direction : internal; members ("Z1", "A1"); internal_node : BIT;
       pin (Z1) { input_map : "CP1 D0"; }
-      pin (A1) { input_map : "CP1 D1"; }
+      pin (A1) { input_map : "CP1 D1"; inverted_output : false; }
     }
     bundle (OUT) {
       direction : output; members ("Q0", "Q1");
