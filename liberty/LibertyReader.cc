@@ -1005,14 +1005,14 @@ LibertyReader::readCell(LibertyCell *cell,
 }
 
 // Accept the common scalar mapped D latch only. Unrecognized tables retain legacy timing.
-static TimingSense
-latchDataSense(const Statetable &table)
+static bool
+plainDTable(const Statetable &table, bool &inverted)
 {
   using In = StateInputValue;
   using Out = StateInternalValue;
   const auto &rows = table.table();
   if (table.internalPorts().size() != 1 || rows.size() != 3)
-    return TimingSense::unknown;
+    return false;
   auto has = [&](In clk, In data, Out next) {
     return std::ranges::any_of(rows, [&](const auto &row) {
       return row.inputValues() == StateInputValues{clk, data}
@@ -1020,13 +1020,10 @@ latchDataSense(const Statetable &table)
           && row.nextValues() == StateInternalValues{next};
     });
   };
-  if (has(In::low, In::dont_care, Out::hold)) {
-    if (has(In::high, In::low, Out::low) && has(In::high, In::high, Out::high))
-      return TimingSense::positive_unate;
-    if (has(In::high, In::low, Out::high) && has(In::high, In::high, Out::low))
-      return TimingSense::negative_unate;
-  }
-  return TimingSense::unknown;
+  if (!has(In::low, In::dont_care, Out::hold))
+    return false;
+  inverted = has(In::high, In::low, Out::high) && has(In::high, In::high, Out::low);
+  return inverted || (has(In::high, In::low, Out::low) && has(In::high, In::high, Out::high));
 }
 
 // Evaluate the read function with one storage bit held low or high.
@@ -1069,10 +1066,9 @@ LibertyReader::bindLatchWrites(LibertyCell *cell, const LibertyPortGroupMap &gro
   std::vector<Word> words;
   std::map<const ConcretePort*, std::unique_ptr<FuncExpr>> reads;
   if (auto *table = cell->statetable()) {
-    const auto sense = latchDataSense(*table);
-    if (sense == TimingSense::unknown || !cell->sequentials().empty())
+    bool inverted;
+    if (!plainDTable(*table, inverted) || !cell->sequentials().empty())
       return;
-    const bool inverted = sense == TimingSense::negative_unate;
     std::set<std::pair<LibertyPort*, LibertyPort*>> inverted_inputs;
     auto add_word = [&](LibertyPort *state, const LibertyGroup *pin, const LibertyGroup *bundle) {
       const auto *polarity = pin->findSimpleAttr("inverted_output");
@@ -1162,9 +1158,14 @@ LibertyReader::bindLatchWrites(LibertyCell *cell, const LibertyPortGroupMap &gro
       read = reads.at(q).get();
     if (!read || read->port() || read->hasPort(arc->from()))
       continue;
-    if (mapped && std::ranges::any_of(read->ports(), [&](const LibertyPort *port) {
+    const auto pins = read->ports();
+    std::vector<Word> read_words;
+    for (const auto &word : words)
+      if (pins.contains(word.state))
+        read_words.push_back(word);
+    if (mapped && std::ranges::any_of(pins, [&](const LibertyPort *port) {
           return !port->direction()->isInput()
-              && std::ranges::none_of(words, [&](const Word &word) { return word.state == port; });
+              && std::ranges::none_of(read_words, [&](const Word &word) { return word.state == port; });
         }))
       continue;
     // Mixed complementary aliases need a correlated state model.
@@ -1176,8 +1177,8 @@ LibertyReader::bindLatchWrites(LibertyCell *cell, const LibertyPortGroupMap &gro
         }))
       continue;
     std::map<LibertyPort*, std::unique_ptr<FuncExpr>, LibertyPortLess> owners;
-    for (const auto &word : words) {
-      if (word.data != arc->from() || !read->hasPort(word.state))
+    for (const Word &word : read_words) {
+      if (word.data != arc->from())
         continue;
       if (!bdd)
         bdd = std::make_unique<Bdd>(network_);
@@ -1191,7 +1192,7 @@ LibertyReader::bindLatchWrites(LibertyCell *cell, const LibertyPortGroupMap &gro
       continue;
     if (!mapped) {
       auto *clk = owners.begin()->first;
-      if (owners.size() != 1 || cell->soleWriteClock(arc, {clk}) != clk)
+      if (owners.size() != 1 || cell->soleWriteClock(arc) != clk)
         continue;
     }
     // Only bind when every possible owner has an opening arc and accounts for this data.
@@ -1201,8 +1202,8 @@ LibertyReader::bindLatchWrites(LibertyCell *cell, const LibertyPortGroupMap &gro
       return std::ranges::any_of(enables, [](const TimingArcSet *en) {
         return (en->role() == TimingRole::regClkToQ() || en->role() == TimingRole::latchEnToQ())
             && en->isRisingFallingEdge() == RiseFall::rise();
-      }) && !std::ranges::any_of(words, [&](const Word &other) {
-        return other.data != arc->from() && read->hasPort(other.state)
+      }) && !std::ranges::any_of(read_words, [&](const Word &other) {
+        return other.data != arc->from()
             && latchWriteGuard(*bdd, read, arc->cond(), other.state, clk);
       });
     });
