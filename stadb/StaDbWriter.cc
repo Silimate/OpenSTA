@@ -549,7 +549,8 @@ DbLibertyWriter::indexPorts(LibertyCell *cell)
   while (port_iter.hasNext()) {
     LibertyPort *port = port_iter.next();
     port_ids_[port] = id++;
-    if (port->hasMembers()) {
+    // Bundle members already appear in the cell port iterator.
+    if (port->isBus()) {
       LibertyPortMemberIterator member_iter(port);
       while (member_iter.hasNext())
         port_ids_[member_iter.next()] = id++;
@@ -682,6 +683,13 @@ DbLibertyWriter::writeArcSet(const TimingArcSet *arc_set)
   rec.ocv_arc_depth = arc_set->ocvArcDepth();
   visit(writer_, rec);
   writeFuncExpr(arc_set->cond());
+  if (arc_set->role() == TimingRole::latchDtoQ()) {
+    writer_.putU32(portId(arc_set->latchWriteClock()));
+    if (arc_set->latchWriteClock()) {
+      writer_.putBool(arc_set->isLatchWriteCopy());
+      writeFuncExpr(arc_set->latchWriteVisibility());
+    }
+  }
 
   const TimingArcSeq &arcs = arc_set->arcs();
   writer_.putU32(static_cast<uint32_t>(arcs.size()));
@@ -743,7 +751,7 @@ DbLibertyWriter::writeCell(LibertyCell *cell)
   writer_.putU32(static_cast<uint32_t>(port_ids_.size()));
   for (LibertyPort *port : containers) {
     writePortAttrs(port);
-    if (port->hasMembers()) {
+    if (port->isBus()) {
       LibertyPortMemberIterator member_iter(port);
       while (member_iter.hasNext())
         writePortAttrs(member_iter.next());

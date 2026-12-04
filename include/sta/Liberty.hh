@@ -631,6 +631,10 @@ public:
   void setHasInferedRegTimingArcs(bool infered);
   void setSceneCell(LibertyCell *scene_cell,
                     size_t lib_ap_index);
+  LibertyPort *soleWriteClock(TimingArcSet *d_to_q, const LibertyPortSeq &word_clocks = {}) const;
+  TimingArcSet *bindLatchWrite(TimingArcSet *source, LibertyPort *clock,
+                               std::unique_ptr<FuncExpr> visibility);
+  void finishLatchWrites(const TimingArcSetSeq &writes, Report *report, Debug *debug);
   // Call after cell is finished being constructed.
   void finish(bool infer_latches,
               Report *report,
@@ -654,8 +658,7 @@ public:
 protected:
   void setHasInternalPorts(bool has_internal);
   void setLibertyLibrary(LibertyLibrary *library);
-  void makeLatchEnables(Report *report,
-                        Debug *debug);
+  void makeLatchEnables(const TimingArcSetSeq &arc_sets, Report *report, Debug *debug);
   FuncExpr *findLatchEnableFunc(const LibertyPort *d,
                                 const LibertyPort *en,
                                 const RiseFall *en_rf) const;
@@ -672,7 +675,7 @@ protected:
                                const RiseFall *en_rf,
                                const LibertyPort *q,
                                const TimingArcSet *en_to_q,
-                               Report *report);
+                               Report *report, bool allow_unconditional = false);
   bool condMatch(const TimingArcSet *arc_set1,
                  const TimingArcSet *arc_set2);
   void findDefaultCondArcs();

@@ -480,6 +480,12 @@ DbLibertyReader::readArcSet(LibertyCell *cell)
 
   TimingArcSet *arc_set = cell->makeTimingArcSet(from, to, related_out, role,
                                                  attrs);
+  if (role == TimingRole::latchDtoQ()) {
+    if (LibertyPort *clock = port(reader_.getU32())) {
+      bool is_copy = reader_.getBool();
+      arc_set->setLatchWrite(clock, std::unique_ptr<FuncExpr>(readFuncExpr()), is_copy);
+    }
+  }
   uint32_t arc_count = reader_.getU32();
   for (uint32_t i = 0; i < arc_count; i++) {
     std::string from_name(reader_.getStr());
@@ -681,7 +687,7 @@ DbLibertyReader::readCellBody(LibertyCell *cell)
   while (port_iter.hasNext()) {
     LibertyPort *lib_port = port_iter.next();
     ports_.push_back(lib_port);
-    if (lib_port->hasMembers()) {
+    if (lib_port->isBus()) {
       LibertyPortMemberIterator member_iter(lib_port);
       while (member_iter.hasNext())
         ports_.push_back(member_iter.next());

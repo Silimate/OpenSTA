@@ -1,0 +1,289 @@
+library (write_binding) {
+  time_unit : "1ps";
+  voltage_unit : "1V";
+  current_unit : "1mA";
+  capacitive_load_unit (1, ff);
+  pulling_resistance_unit : "1kohm";
+  delay_model : table_lookup;
+
+  cell (WRITE_LOW) {
+    latch (IQ, IQN) { enable : "!CP"; data_in : "D"; }
+    pin (D) {
+      direction : input;
+      timing () {
+        related_pin : "CP"; timing_type : setup_rising;
+        rise_constraint (scalar) { values ("2"); } fall_constraint (scalar) { values ("2"); }
+      }
+    }
+    pin (CP) { direction : input; clock : true; }
+    pin (Q) {
+      direction : output; function : "IQ";
+      timing () {
+        related_pin : "CP"; timing_type : falling_edge; timing_sense : non_unate;
+        cell_rise (scalar) { values ("12.2"); } cell_fall (scalar) { values ("12.2"); }
+        rise_transition (scalar) { values ("2"); } fall_transition (scalar) { values ("2"); }
+      }
+      timing () {
+        related_pin : "D"; timing_sense : positive_unate;
+        cell_rise (scalar) { values ("12.2"); } cell_fall (scalar) { values ("12.2"); }
+        rise_transition (scalar) { values ("2"); } fall_transition (scalar) { values ("2"); }
+      }
+    }
+  }
+
+  cell (ARRAY) {
+    statetable ("CP0 D", "BIT") {
+      table : "H L : - : L, H H : - : H, L - : - : N";
+    }
+    pin (W0) { direction : internal; internal_node : BIT; input_map : "CP0 D"; inverted_output : false; }
+    pin (W1) { direction : internal; internal_node : BIT; input_map : "CP1 D"; }
+    pin (CP0) { direction : input; clock : true; }
+    pin (CP1) { direction : input; clock : true; }
+    pin (S0) { direction : input; }
+    pin (S1) { direction : input; }
+    pin (D) {
+      direction : input;
+      timing () {
+        related_pin : "CP0"; timing_type : setup_falling;
+        rise_constraint (scalar) { values ("2"); } fall_constraint (scalar) { values ("2"); }
+      }
+      timing () {
+        related_pin : "CP1"; timing_type : setup_falling;
+        rise_constraint (scalar) { values ("2"); } fall_constraint (scalar) { values ("2"); }
+      }
+    }
+    bundle (OUT) {
+      direction : output; members ("QB"); state_function : "!((W0 S0)|(W1 S1))";
+      pin (QB) {
+        direction : output;
+        timing () {
+          related_pin : "D"; timing_type : combinational; timing_sense : negative_unate;
+          when : "CP0 & !CP1 & S0 & !S1";
+          cell_rise (scalar) { values ("19.8"); } cell_fall (scalar) { values ("19.8"); }
+          rise_transition (scalar) { values ("2"); } fall_transition (scalar) { values ("2"); }
+        }
+        timing () {
+          related_pin : "D"; timing_type : combinational; timing_sense : negative_unate;
+          when : "!CP0 & CP1 & !S0 & S1";
+          cell_rise (scalar) { values ("19.8"); } cell_fall (scalar) { values ("19.8"); }
+          rise_transition (scalar) { values ("2"); } fall_transition (scalar) { values ("2"); }
+        }
+        timing () {
+          related_pin : "D"; timing_type : combinational; timing_sense : negative_unate;
+          when : "CP0 & !CP1 & !S0 & !S1";
+          cell_rise (scalar) { values ("19.8"); } cell_fall (scalar) { values ("19.8"); }
+          rise_transition (scalar) { values ("2"); } fall_transition (scalar) { values ("2"); }
+        }
+        timing () {
+          related_pin : "CP1"; timing_type : rising_edge; timing_sense : non_unate;
+          cell_rise (scalar) { values ("12"); } cell_fall (scalar) { values ("12"); }
+          rise_transition (scalar) { values ("2"); } fall_transition (scalar) { values ("2"); }
+        }
+        timing () {
+          related_pin : "CP0"; timing_type : rising_edge; timing_sense : non_unate;
+          cell_rise (scalar) { values ("12"); } cell_fall (scalar) { values ("12"); }
+          rise_transition (scalar) { values ("2"); } fall_transition (scalar) { values ("2"); }
+        }
+        timing () {
+          related_pin : "S0"; timing_type : combinational; timing_sense : negative_unate;
+          cell_rise (scalar) { values ("5"); } cell_fall (scalar) { values ("5"); }
+          rise_transition (scalar) { values ("2"); } fall_transition (scalar) { values ("2"); }
+        }
+      }
+    }
+    pin (Y) {
+      direction : output; state_function : "!((W0 S0)|(W1 S1))";
+      timing () {
+        related_pin : "CP0"; timing_type : rising_edge; when : "S0 & !S1";
+        cell_rise (scalar) { values ("12"); } cell_fall (scalar) { values ("12"); }
+        rise_transition (scalar) { values ("2"); } fall_transition (scalar) { values ("2"); }
+      }
+      timing () {
+        related_pin : "CP1"; timing_type : rising_edge; when : "!S0 & S1";
+        cell_rise (scalar) { values ("12"); } cell_fall (scalar) { values ("12"); }
+        rise_transition (scalar) { values ("2"); } fall_transition (scalar) { values ("2"); }
+      }
+      timing () {
+        related_pin : "D"; timing_sense : negative_unate;
+        cell_rise (scalar) { values ("20"); } cell_fall (scalar) { values ("20"); }
+        rise_transition (scalar) { values ("2"); } fall_transition (scalar) { values ("2"); }
+      }
+    }
+  }
+
+  /* The selected word and the read output both invert. */
+  cell (INVERTED_WORDS) {
+    statetable ("CP0 D", "BIT") { table : "H L : - : H, H H : - : L, L - : - : N"; }
+    pin (CP0) { direction : input; clock : true; }
+    pin (CP1) { direction : input; clock : true; }
+    pin (S0) { direction : input; }
+    pin (S1) { direction : input; }
+    pin (D) {
+      direction : input;
+      timing () {
+        related_pin : "CP0 CP1"; timing_type : setup_falling;
+        rise_constraint (scalar) { values ("2"); } fall_constraint (scalar) { values ("2"); }
+      }
+    }
+    bundle (WORDS) {
+      direction : internal; members ("W0", "W1"); internal_node : BIT; inverted_output : true;
+      pin (W0) { input_map : "CP0 D"; }
+      pin (W1) { input_map : "CP1 D"; inverted_output : true; }
+    }
+    pin (QB) {
+      direction : output; state_function : "!((W0 S0)|(W1 S1))";
+      timing () {
+        related_pin : "CP0 CP1"; timing_type : rising_edge; when : "S0 | S1";
+        cell_rise (scalar) { values ("12"); } cell_fall (scalar) { values ("12"); }
+        rise_transition (scalar) { values ("2"); } fall_transition (scalar) { values ("2"); }
+      }
+      timing () {
+        related_pin : "D"; timing_type : combinational; timing_sense : positive_unate;
+        cell_rise (scalar) { values ("20"); } cell_fall (scalar) { values ("25"); }
+        rise_transition (scalar) { values ("2"); } fall_transition (scalar) { values ("2"); }
+      }
+    }
+  }
+
+  cell (EXPLICIT) {
+    latch (IQ, IQN) { enable : "CP"; data_in : "D"; }
+    pin (CP) { direction : input; clock : true; }
+    pin (S) { direction : input; }
+    pin (D) {
+      direction : input;
+      timing () {
+        related_pin : "CP"; timing_type : setup_falling;
+        rise_constraint (scalar) { values ("2"); } fall_constraint (scalar) { values ("2"); }
+      }
+    }
+    pin (QB) {
+      direction : output; function : "!(IQ S)";
+      timing () {
+        related_pin : "D"; timing_type : combinational; timing_sense : negative_unate;
+        cell_rise (scalar) { values ("19.8"); } cell_fall (scalar) { values ("19.8"); }
+        rise_transition (scalar) { values ("2"); } fall_transition (scalar) { values ("2"); }
+      }
+      timing () {
+        related_pin : "CP"; timing_type : rising_edge; timing_sense : non_unate;
+        cell_rise (scalar) { values ("12"); } cell_fall (scalar) { values ("12"); }
+        rise_transition (scalar) { values ("2"); } fall_transition (scalar) { values ("2"); }
+      }
+      timing () {
+        related_pin : "S"; timing_type : combinational; timing_sense : negative_unate;
+        cell_rise (scalar) { values ("5"); } cell_fall (scalar) { values ("5"); }
+        rise_transition (scalar) { values ("2"); } fall_transition (scalar) { values ("2"); }
+      }
+    }
+  }
+
+  /* The same clock writes two independent values. The select can mask either one. */
+  cell (SPLIT_DATA) {
+    latch (W0, W0N) { enable : "CP"; data_in : "D0"; }
+    latch (W1, W1N) { enable : "CP"; data_in : "D1"; }
+    pin (CP) { direction : input; clock : true; }
+    pin (S) { direction : input; }
+    pin (D0) {
+      direction : input;
+      timing () {
+        related_pin : "CP"; timing_type : setup_falling;
+        rise_constraint (scalar) { values ("2"); } fall_constraint (scalar) { values ("2"); }
+      }
+    }
+    pin (D1) { direction : input; }
+    pin (Q) {
+      direction : output; function : "(W0 !S)|(W1 S)";
+      timing () {
+        related_pin : "D0"; timing_type : combinational; timing_sense : positive_unate;
+        cell_rise (scalar) { values ("20"); } cell_fall (scalar) { values ("20"); }
+        rise_transition (scalar) { values ("2"); } fall_transition (scalar) { values ("2"); }
+      }
+      timing () {
+        related_pin : "D0"; timing_type : combinational; timing_sense : positive_unate;
+        when : "!S";
+        cell_rise (scalar) { values ("20"); } cell_fall (scalar) { values ("20"); }
+        rise_transition (scalar) { values ("2"); } fall_transition (scalar) { values ("2"); }
+      }
+      timing () {
+        related_pin : "CP"; timing_type : rising_edge; timing_sense : non_unate;
+        cell_rise (scalar) { values ("12"); } cell_fall (scalar) { values ("12"); }
+        rise_transition (scalar) { values ("2"); } fall_transition (scalar) { values ("2"); }
+      }
+    }
+  }
+
+  /* Each bit can be written by either word clock. */
+  cell (TWO_WORDS) {
+    statetable ("CP0 D0", "BIT") { table : "H L : - : L, H H : - : H, L - : - : N"; }
+    pin (CP0) { direction : input; clock : true; }
+    pin (CP1) { direction : input; clock : true; }
+    pin (S0) { direction : input; }
+    pin (S1) { direction : input; }
+    bundle (DATA) {
+      direction : input; members ("D0", "D1");
+      timing () {
+        related_pin : "CP0 CP1"; timing_type : setup_falling;
+        rise_constraint (scalar) { values ("2"); } fall_constraint (scalar) { values ("2"); }
+      }
+    }
+    bundle (FIRST) {
+      direction : internal; members ("Z0", "A0"); internal_node : BIT;
+      inverted_output : false;
+      pin (Z0) { input_map : "CP0 D0"; }
+      pin (A0) { input_map : "CP0 D1"; }
+    }
+    bundle (SECOND) {
+      direction : internal; members ("Z1", "A1"); internal_node : BIT;
+      pin (Z1) { input_map : "CP1 D0"; }
+      pin (A1) { input_map : "CP1 D1"; inverted_output : false; }
+    }
+    bundle (OUT) {
+      direction : output; members ("Q0", "Q1");
+      state_function : "!((FIRST S0)|(SECOND S1))";
+      timing () {
+        related_pin : "CP0"; timing_type : rising_edge;
+        when : "S0 & !S1";
+        cell_rise (scalar) { values ("12"); } cell_fall (scalar) { values ("12"); }
+        rise_transition (scalar) { values ("2"); } fall_transition (scalar) { values ("2"); }
+      }
+      timing () {
+        related_pin : "CP1"; timing_type : rising_edge;
+        when : "!S0 & S1";
+        cell_rise (scalar) { values ("12"); } cell_fall (scalar) { values ("12"); }
+        rise_transition (scalar) { values ("2"); } fall_transition (scalar) { values ("2"); }
+      }
+      timing () {
+        related_pin : "S0"; timing_type : combinational; timing_sense : negative_unate;
+        cell_rise (scalar) { values ("5"); } cell_fall (scalar) { values ("5"); }
+        rise_transition (scalar) { values ("2"); } fall_transition (scalar) { values ("2"); }
+      }
+      pin (Q0) {
+        timing () {
+          related_pin : "D0"; timing_type : combinational; timing_sense : negative_unate;
+          when : "CP0 & !CP1 & S0 & !S1";
+          cell_rise (scalar) { values ("20"); } cell_fall (scalar) { values ("20"); }
+          rise_transition (scalar) { values ("2"); } fall_transition (scalar) { values ("2"); }
+        }
+        timing () {
+          related_pin : "D0"; timing_type : combinational; timing_sense : negative_unate;
+          when : "!CP0 & CP1 & !S0 & S1";
+          cell_rise (scalar) { values ("20"); } cell_fall (scalar) { values ("20"); }
+          rise_transition (scalar) { values ("2"); } fall_transition (scalar) { values ("2"); }
+        }
+      }
+      pin (Q1) {
+        timing () {
+          related_pin : "D1"; timing_type : combinational; timing_sense : negative_unate;
+          when : "CP0 & !CP1 & S0 & !S1";
+          cell_rise (scalar) { values ("20"); } cell_fall (scalar) { values ("20"); }
+          rise_transition (scalar) { values ("2"); } fall_transition (scalar) { values ("2"); }
+        }
+        timing () {
+          related_pin : "D1"; timing_type : combinational; timing_sense : negative_unate;
+          when : "!CP0 & CP1 & !S0 & S1";
+          cell_rise (scalar) { values ("20"); } cell_fall (scalar) { values ("20"); }
+          rise_transition (scalar) { values ("2"); } fall_transition (scalar) { values ("2"); }
+        }
+      }
+    }
+  }
+}

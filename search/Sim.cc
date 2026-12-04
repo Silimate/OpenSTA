@@ -818,20 +818,17 @@ Sim::isDisabledCond(Edge *edge,
                     FuncExpr *&disable_cond)
 {
   TimingArcSet *arc_set = edge->timingArcSet();
-  FuncExpr *cond = arc_set->cond();
-  if (cond) {
-    LogicValue cond_value = evalExpr(cond, inst);
-    disable_cond = cond;
-    is_disabled = (cond_value == LogicValue::zero);
-  }
-  else {
+  disable_cond = arc_set->latchWriteVisibility();
+  if (!disable_cond)
+    disable_cond = arc_set->cond();
+  is_disabled = disable_cond && evalExpr(disable_cond, inst) == LogicValue::zero;
+  if (!is_disabled && !arc_set->cond()) {
     // Unconditional "default" arc set is disabled if another
     // conditional arc from/to the same pins is enabled (condition
     // evals to logic one).
     LibertyCell *cell = network_->libertyCell(inst);
     LibertyPort *from_port = network_->libertyPort(from_pin);
     LibertyPort *to_port = network_->libertyPort(to_pin);
-    is_disabled = false;
     for (TimingArcSet *cond_set : cell->timingArcSets(from_port, to_port)) {
       FuncExpr *cond = cond_set->cond();
       if (cond && evalExpr(cond, inst) == LogicValue::one) {
