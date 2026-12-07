@@ -1,0 +1,57 @@
+/* A latch group that names only the non-inverted output. */
+library (latch_no_inv) {
+  delay_model : table_lookup;
+  time_unit : "1ps";
+  voltage_unit : "1V";
+  current_unit : "1mA";
+  capacitive_load_unit (1, ff);
+  pulling_resistance_unit : "1kohm";
+  leakage_power_unit : "1nW";
+  nom_process : 1;
+  nom_temperature : 25;
+  nom_voltage : 1;
+
+  cell (LATCH_Q) {
+    area : 2;
+    latch (IQ) {
+      enable : "EN";
+      data_in : "D";
+    }
+    pin (EN) {
+      direction : input;
+      clock : true;
+      capacitance : 0.001;
+    }
+    pin (D) {
+      direction : input;
+      capacitance : 0.001;
+      timing () {
+        related_pin : "EN";
+        timing_type : setup_falling;
+        rise_constraint (scalar) { values ("20"); }
+        fall_constraint (scalar) { values ("20"); }
+      }
+    }
+    pin (Q) {
+      direction : output;
+      capacitance : 0.002;
+      function : "IQ";
+      timing () {
+        related_pin : "D";
+        timing_sense : positive_unate;
+        cell_rise (scalar) { values ("50"); }
+        rise_transition (scalar) { values ("20"); }
+        cell_fall (scalar) { values ("50"); }
+        fall_transition (scalar) { values ("20"); }
+      }
+      timing () {
+        related_pin : "EN";
+        timing_type : rising_edge;
+        cell_rise (scalar) { values ("60"); }
+        rise_transition (scalar) { values ("20"); }
+        cell_fall (scalar) { values ("60"); }
+        fall_transition (scalar) { values ("20"); }
+      }
+    }
+  }
+}

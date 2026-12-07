@@ -1,0 +1,5 @@
+   Internal  Switching    Leakage      Total
+      Power      Power      Power      Power (Watts)
+--------------------------------------------
+   0.00e+00   0.00e+00   0.00e+00   0.00e+00 u1
+find_equiv_cells LATCH_Q: 0
