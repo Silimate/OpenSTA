@@ -7,7 +7,6 @@ source helpers.tcl
 read_liberty ../examples/nangate45_slow.lib.gz
 read_verilog write_instance_sdc.v
 link_design instance_sdc_top
-
 source write_instance_sdc.sdc
 
 set dir [make_result_file write_instance_sdc]
@@ -70,16 +69,20 @@ puts "==== instance_sdc.rpt"
 report_file [file join $dir instance_sdc.rpt]
 report_file [file join $dir u_dst.sdc]
 
-# Listed instances by name; one that is not hierarchical is skipped
+# Listed instances, by name and as an object. One that is not hierarchical is
+# skipped.
 file delete -force $dir
-write_instance_sdc -instances {u_dst/u_core u_and nothing} -setup_only \
-  -output_delay_fraction 0.25 -input_delay_derate 0.5 $dir
+write_instance_sdc -instances [list u_dst/u_core u_and nothing [get_cells u_src]] $dir
 puts "files: [lsort [glob -tails -directory $dir *]]"
+
+# Setup delays only, the output ones a share of the clock period, and a derate
+file delete -force $dir
+write_instance_sdc -instances u_dst/u_core -setup_only \
+  -output_delay_fraction 0.25 -input_delay_derate 0.5 $dir
 report_file [file join $dir u_dst/u_core.sdc]
 
-# A listed instance object; a fraction of the period for the inputs, and the
-# hold delays kept
+# A share of the clock period for the inputs; the hold delays are kept
 file delete -force $dir
-write_instance_sdc -instances [get_cells u_src] -input_delay_fraction 0.3 \
+write_instance_sdc -instances u_src -input_delay_fraction 0.3 \
   -output_delay_derate 2 $dir
 report_file [file join $dir u_src.sdc]

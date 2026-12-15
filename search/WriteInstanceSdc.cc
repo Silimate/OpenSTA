@@ -528,7 +528,7 @@ WriteInstanceSdc::findPorts()
     PortDirection *dir = network_->direction(pin);
     PinSeq drivers = netDrivers(pin);
     InstancePort port{pin, sdc_network_->portName(pin), dir->isInput(), dir->isOutput(),
-              drivers, drivers.empty() ? nullptr : drivers[0], {}};
+                      drivers, drivers.empty() ? nullptr : drivers[0], {}};
     ClockSet clks;
     for (const Pin *driver : drivers) {
       ClockSet driver_clks = search_->clocks(driver, mode_);
