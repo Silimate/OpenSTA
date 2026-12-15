@@ -430,7 +430,7 @@ WriteInstanceSdc::write(const std::string &dir,
     index_lines.push_back(sta::format("  {}: {{\"module\": {}, \"sdc\": {}}}",
                                       jsonString(instance.path),
                                       jsonString(instance.module),
-                                      jsonString(sdc_file)));
+                                      jsonString(relative_file.string())));
   }
   // Written last, so they never describe files that failed to be written.
   std::string index = "{\n" + join(index_lines, ",\n") + "\n}\n";
