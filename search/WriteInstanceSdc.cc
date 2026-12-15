@@ -873,7 +873,8 @@ WriteInstanceSdc::tightestRequireds(const InstancePort &port) const
 // relative to the capturing edge, so the capture edge is worked out first.
 // The logic behind the port is the same for both launch edges. When the
 // fall-launched required time is about a period later than the rise-launched
-// one the capture is on the fall edge, otherwise on the rise edge.
+// one the capture is on the fall edge, otherwise on the rise edge. Setup and
+// hold are captured on their own edges.
 std::vector<WriteInstanceSdc::DelayRow>
 WriteInstanceSdc::outputRows(const InstancePort &port) const
 {
@@ -886,31 +887,31 @@ WriteInstanceSdc::outputRows(const InstancePort &port) const
     for (const RiseFall *rf : RiseFall::range()) {
       Required rise = requireds[{clk, RiseFall::rise(), rf}];
       Required fall = requireds[{clk, RiseFall::fall(), rf}];
-      DelayRow row{clk, false, rf, {}, {}};
-      // With no setup times the hold times tell the edge the same way.
-      bool fall_capture = rise.setup && fall.setup
-        ? *fall.setup - *rise.setup > period / 2
-        : rise.hold && fall.hold && *fall.hold - *rise.hold > period / 2;
-      if (fall_capture) {
-        // Rise launch is captured at the fall edge, fall launch a period later.
-        row.clk_fall = true;
-        if (rise.setup)
-          row.late = std::max(fall_edge - *rise.setup, fall_edge + period - *fall.setup);
-        if (rise.hold)
-          keepMin(row.early, fall_edge - period - *rise.hold);
-        if (fall.hold)
-          keepMin(row.early, fall_edge - *fall.hold);
+      // Setup and hold each find their own capture edge. Rise launch captured
+      // at the fall edge has fall launch captured a period later.
+      bool setup_fall = rise.setup && fall.setup
+        && *fall.setup - *rise.setup > period / 2;
+      bool hold_fall = rise.hold && fall.hold
+        && *fall.hold - *rise.hold > period / 2;
+      OptTime late, early;
+      if (setup_fall)
+        late = std::max(fall_edge - *rise.setup, fall_edge + period - *fall.setup);
+      if (hold_fall)
+        early = std::min(fall_edge - period - *rise.hold, fall_edge - *fall.hold);
+      for (const Required &required : {rise, fall}) {
+        if (required.setup && !setup_fall)
+          keepMax(late, rise_edge + period - *required.setup);
+        if (required.hold && !hold_fall)
+          keepMin(early, rise_edge - *required.hold);
       }
+      if (late && early && setup_fall == hold_fall)
+        rows.push_back({clk, setup_fall, rf, early, late});
       else {
-        for (const Required &required : {rise, fall}) {
-          if (required.setup)
-            keepMax(row.late, rise_edge + period - *required.setup);
-          if (required.hold)
-            keepMin(row.early, rise_edge - *required.hold);
-        }
+        if (late)
+          rows.push_back({clk, setup_fall, rf, {}, late});
+        if (early)
+          rows.push_back({clk, hold_fall, rf, early, {}});
       }
-      if (row.early || row.late)
-        rows.push_back(row);
     }
   }
   return rows;
