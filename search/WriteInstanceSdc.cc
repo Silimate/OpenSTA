@@ -228,6 +228,11 @@ private:
   std::vector<DelayRow> outputRows(const InstancePort &port) const;
   StringSeq delayLines(ConstClockSeq &launches,
                        ConstClockSeq &captures) const;
+  void addDelayLines(const InstancePort &port,
+                     DelayRow row,
+                     bool is_input,
+                     StringSeq &lines,
+                     ConstClockSeq &clks) const;
 
   // The call.
   WriteInstanceSdcOptions options_;
@@ -411,7 +416,9 @@ WriteInstanceSdc::findPorts()
     const Pin *pin = pin_iter->next();
     PortDirection *dir = network_->direction(pin);
     PinSeq drivers = netDrivers(pin);
-    InstancePort port{pin, sdc_network_->portName(pin), dir->isInput(), dir->isOutput(),
+    // A bidirectional port is both.
+    InstancePort port{pin, sdc_network_->portName(pin), dir->isAnyInput(),
+                      dir->isAnyOutput(),
                       drivers, drivers.empty() ? nullptr : drivers[0], {}};
     ClockSet clks;
     for (const Pin *driver : drivers) {
@@ -622,7 +629,7 @@ WriteInstanceSdc::generatedClockLine(const Clock *clk,
   if (source.empty()) {
     notes_.push_back("create_generated_clock " + clk->name() + ": its source does"
                      " not enter the instance; written as create_clock");
-    return clockLine(clk->name(), clk, targets, false);
+    return clockLine(clk->name(), clk, targets, clk->addToPins());
   }
   std::string line = "create_generated_clock -name " + tclWord(clk->name());
   if (clk->addToPins())
@@ -744,43 +751,48 @@ WriteInstanceSdc::groupLines(const ConstClockSeq &captures) const
 
 // Input delays of one input port: the arrival at the drivers of its net after
 // each clock edge that launches a path to it, the earliest and the latest
-// over the drivers.
+// over the drivers. An input delay with no clock arrives on the default
+// arrival clock, and its row has no clock either.
 std::vector<WriteInstanceSdc::DelayRow>
 WriteInstanceSdc::inputRows(const InstancePort &port) const
 {
-  std::vector<DelayRow> rows;
   std::vector<DelaysWrtClks> driver_arrivals;
   for (const Pin *driver : port.drivers) {
     Vertex *vertex = graph_->pinDrvrVertex(driver);
     if (vertex)
       driver_arrivals.push_back(search_->arrivalsWrtClks(vertex, scene_));
   }
+  std::vector<std::pair<const Clock*, const ClockEdge*>> clk_edges{
+    {nullptr, sdc_->defaultArrivalClockEdge()}};
   for (const Clock *clk : sdc_->clocks()) {
-    for (const RiseFall *clk_rf : RiseFall::range()) {
-      const ClockEdge *clk_edge = clk->edge(clk_rf);
-      for (const RiseFall *rf : RiseFall::range()) {
-        DelayRow row{clk, clk_rf == RiseFall::fall(), rf, {}, {}};
-        for (DelaysWrtClks &arrivals : driver_arrivals) {
-          auto found = arrivals.find(clk_edge);
-          if (found == arrivals.end())
-            continue;
-          for (const MinMax *min_max : MinMax::range()) {
-            Delay arrival;
-            bool exists;
-            found->second.value(rf, min_max, arrival, exists);
-            if (exists) {
-              double time = scaled(delayAsFloat(arrival, min_max, this)
-                                   - clk_edge->time());
-              if (min_max == MinMax::min())
-                keepMin(row.early, time);
-              else
-                keepMax(row.late, time);
-            }
+    for (const RiseFall *clk_rf : RiseFall::range())
+      clk_edges.push_back({clk, clk->edge(clk_rf)});
+  }
+
+  std::vector<DelayRow> rows;
+  for (const auto &[clk, clk_edge] : clk_edges) {
+    for (const RiseFall *rf : RiseFall::range()) {
+      DelayRow row{clk, clk_edge->transition() == RiseFall::fall(), rf, {}, {}};
+      for (DelaysWrtClks &arrivals : driver_arrivals) {
+        auto found = arrivals.find(clk_edge);
+        if (found == arrivals.end())
+          continue;
+        for (const MinMax *min_max : MinMax::range()) {
+          Delay arrival;
+          bool exists;
+          found->second.value(rf, min_max, arrival, exists);
+          if (exists) {
+            double time = scaled(delayAsFloat(arrival, min_max, this)
+                                 - clk_edge->time());
+            if (min_max == MinMax::min())
+              keepMin(row.early, time);
+            else
+              keepMax(row.late, time);
           }
         }
-        if (row.early || row.late)
-          rows.push_back(row);
       }
+      if (row.early || row.late)
+        rows.push_back(row);
     }
   }
   return rows;
@@ -875,10 +887,15 @@ WriteInstanceSdc::outputRows(const InstancePort &port) const
       Required rise = requireds[{clk, RiseFall::rise(), rf}];
       Required fall = requireds[{clk, RiseFall::fall(), rf}];
       DelayRow row{clk, false, rf, {}, {}};
-      if (rise.setup && fall.setup && *fall.setup - *rise.setup > period / 2) {
+      // With no setup times the hold times tell the edge the same way.
+      bool fall_capture = rise.setup && fall.setup
+        ? *fall.setup - *rise.setup > period / 2
+        : rise.hold && fall.hold && *fall.hold - *rise.hold > period / 2;
+      if (fall_capture) {
         // Rise launch is captured at the fall edge, fall launch a period later.
         row.clk_fall = true;
-        row.late = std::max(fall_edge - *rise.setup, fall_edge + period - *fall.setup);
+        if (rise.setup)
+          row.late = std::max(fall_edge - *rise.setup, fall_edge + period - *fall.setup);
         if (rise.hold)
           keepMin(row.early, fall_edge - period - *rise.hold);
         if (fall.hold)
@@ -909,37 +926,57 @@ WriteInstanceSdc::delayLines(ConstClockSeq &launches,
   StringSeq lines;
   for (const InstancePort &port : ports_) {
     // A port a clock travels through, in or out, carries no data delay.
-    if (port.driver == nullptr || !port.clocks.empty()
-        || !(port.is_input || port.is_output))
+    if (port.driver == nullptr || !port.clocks.empty())
       continue;
-    std::vector<DelayRow> rows = port.is_input ? inputRows(port) : outputRows(port);
-    for (DelayRow &row : rows) {
-      if (options_.setup_only)
-        row.early.reset();
-      const std::optional<float> &fraction = port.is_input
-        ? options_.input_fraction : options_.output_fraction;
-      if (row.late && fraction)
-        row.late = *fraction * scaled(row.clk->period());
-      float derate = port.is_input ? options_.input_derate : options_.output_derate;
-      if (row.late)
-        *row.late *= derate;
-      if (row.early)
-        *row.early *= derate;
-      std::string clock = port.is_input ? row.clk->name() : captureClockName(row.clk);
-      std::string options = " -clock " + getObject("get_clocks", clock)
-        + (row.clk_fall ? " -clock_fall" : "")
-        + (row.rf == RiseFall::rise() ? " -rise" : " -fall");
-      std::string target = " -add_delay " + getObject("get_ports", port.name);
-      std::string cmd = port.is_input ? "set_input_delay " : "set_output_delay ";
-      if (row.late)
-        lines.push_back(cmd + timeText(*row.late) + options + " -max" + target);
-      if (row.early)
-        lines.push_back(cmd + timeText(*row.early) + options + " -min" + target);
-      if (row.late || row.early)
-        addUnique(port.is_input ? launches : captures, row.clk);
+    if (port.is_input) {
+      for (const DelayRow &row : inputRows(port))
+        addDelayLines(port, row, true, lines, launches);
+    }
+    if (port.is_output) {
+      for (const DelayRow &row : outputRows(port))
+        addDelayLines(port, row, false, lines, captures);
     }
   }
   return lines;
+}
+
+// The -max and -min lines of one delay, after the options. clks takes the
+// clock of a delay that is written.
+void
+WriteInstanceSdc::addDelayLines(const InstancePort &port,
+                                DelayRow row,
+                                bool is_input,
+                                StringSeq &lines,
+                                ConstClockSeq &clks) const
+{
+  if (options_.setup_only)
+    row.early.reset();
+  const std::optional<float> &fraction = is_input ? options_.input_fraction
+    : options_.output_fraction;
+  // An arrival with no clock has no period to take a share of.
+  if (row.late && fraction && row.clk)
+    row.late = *fraction * scaled(row.clk->period());
+  float derate = is_input ? options_.input_derate : options_.output_derate;
+  if (row.late)
+    *row.late *= derate;
+  if (row.early)
+    *row.early *= derate;
+  if (!(row.late || row.early))
+    return;
+  std::string options;
+  if (row.clk) {
+    std::string clock = is_input ? row.clk->name() : captureClockName(row.clk);
+    options = " -clock " + getObject("get_clocks", clock)
+      + (row.clk_fall ? " -clock_fall" : "");
+    addUnique(clks, row.clk);
+  }
+  options += row.rf == RiseFall::rise() ? " -rise" : " -fall";
+  std::string target = " -add_delay " + getObject("get_ports", port.name);
+  std::string cmd = is_input ? "set_input_delay " : "set_output_delay ";
+  if (row.late)
+    lines.push_back(cmd + timeText(*row.late) + options + " -max" + target);
+  if (row.early)
+    lines.push_back(cmd + timeText(*row.early) + options + " -min" + target);
 }
 
 } // namespace sta
