@@ -330,7 +330,8 @@ WriteInstanceSdc::findPorts()
   while (pin_iter->hasNext()) {
     const Pin *pin = pin_iter->next();
     PortDirection *dir = network_->direction(pin);
-    InstancePort port{pin, sdc_network_->portName(pin), dir->isInput(), {}};
+    // A clock can enter through a bidirectional port too.
+    InstancePort port{pin, sdc_network_->portName(pin), dir->isAnyInput(), {}};
     ClockSet clks;
     for (const Pin *driver : netDrivers(pin)) {
       ClockSet driver_clks = search_->clocks(driver, mode_);
@@ -529,7 +530,7 @@ WriteInstanceSdc::generatedClockLine(const Clock *clk,
   if (source.empty()) {
     notes_.push_back("create_generated_clock " + clk->name() + ": its source does"
                      " not enter the instance; written as create_clock");
-    return clockLine(clk->name(), clk, targets, false);
+    return clockLine(clk->name(), clk, targets, clk->addToPins());
   }
   std::string line = "create_generated_clock -name " + tclWord(clk->name());
   if (clk->addToPins())
