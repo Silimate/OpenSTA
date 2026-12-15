@@ -231,6 +231,8 @@ private:
   {
     // The hierarchical pins the list names, each with the loads it stands for.
     std::vector<std::pair<const Pin*, PinSeq>> named_hier_pins;
+    // The leaf pins and top level ports the list names itself.
+    std::unordered_set<const Pin*> named_leaf_pins;
     // The leaf pins and top level ports the pin list stands for.
     PinSeq pins;
     std::unordered_map<const Pin*, size_t> pin_net;
@@ -1486,7 +1488,10 @@ WriteInstanceSdc::rewriteThru(ExceptionThru *exception_thru)
     if (network_->isInside(hier_pin, inst_) && written.insert(hier_pin).second) {
       result.objects.push_back(relative(hier_pin));
       for (const Pin *load : loads) {
-        if (covered.insert(load).second && !network_->isInside(load, inst_)) {
+        // A load the list also names itself is kept: it may be reached from
+        // another driver too.
+        if (!thru.named_leaf_pins.contains(load) && covered.insert(load).second
+            && !network_->isInside(load, inst_)) {
           covered_outside[thru.pin_net.at(load)]++;
           unmatched_outside--;
         }
@@ -1648,8 +1653,10 @@ WriteInstanceSdc::findThru(ExceptionThru *exception_thru)
         thru.pins.insert(thru.pins.end(), loads.begin(), loads.end());
         thru.named_hier_pins.push_back({pin, loads});
       }
-      else
+      else {
         thru.pins.push_back(pin);
+        thru.named_leaf_pins.insert(pin);
+      }
     }
     sort(thru.pins, PinPathNameLess(network_));
     thru.pins.erase(std::unique(thru.pins.begin(), thru.pins.end()), thru.pins.end());
