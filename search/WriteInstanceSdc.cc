@@ -232,7 +232,8 @@ WriteInstanceSdc::write(const std::string &dir,
                           instance.path, instance.module, join(instance.clocks));
     for (const std::string &note : instance.notes)
       report += "  " + note + "\n";
-    index_lines.push_back(sta::format("  \"{}\": {{\"module\": \"{}\", \"sdc\": \"{}\"}}",
+    index_lines.push_back(sta::format("  \"{}\": {{\"module\": \"{}\","
+                                      " \"sdc\": \"{}\"}}",
                                       instance.path, instance.module,
                                       relative_file.string()));
   }
