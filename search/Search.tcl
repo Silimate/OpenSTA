@@ -1068,6 +1068,9 @@ proc write_instance_sdc { args } {
     flags {-setup_only}
   check_argc_eq1 "write_instance_sdc" $args
 
+  # Each -instances entry is an instance object, a collection of them or a
+  # path name. One that is not a hierarchical instance below the top is
+  # skipped with a warning.
   set insts {}
   if { [info exists keys(-instances)] } {
     foreach arg $keys(-instances) {
@@ -1092,6 +1095,8 @@ proc write_instance_sdc { args } {
         }
       }
     }
+    # An empty list means every instance. When every listed instance was
+    # skipped nothing is written, rather than everything.
     if { $insts == {} && $keys(-instances) != {} } {
       return
     }
