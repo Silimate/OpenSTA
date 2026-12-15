@@ -324,7 +324,6 @@ private:
   const HierPin *outputHierPin(const ThruNet &net) const;
 
   // The call.
-  Sta *sta_;
   WriteInstanceSdcOptions options_;
   const Scene *scene_;
   const Mode *mode_;
@@ -370,7 +369,6 @@ WriteInstanceSdc::WriteInstanceSdc(const WriteInstanceSdcOptions &options,
                                    const Scene *scene,
                                    Sta *sta) :
   StaState(sta),
-  sta_(sta),
   options_(options),
   scene_(scene),
   mode_(scene->mode()),
