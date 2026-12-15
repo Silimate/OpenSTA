@@ -122,13 +122,6 @@ jsonString(std::string_view text)
   return out + "\"";
 }
 
-// Virtual clock that captures the output paths launched by clk.
-static std::string
-captureClockName(const Clock *clk)
-{
-  return clk->name() + "_sdc_capture";
-}
-
 static std::string_view
 transitionPrefix(const RiseFallBoth *rf)
 {
@@ -277,6 +270,7 @@ private:
   double scaled(float time) const;
   std::string timeText(double time) const;
   bool isPresent(const Clock *clk) const;
+  std::string captureClockName(const Clock *clk) const;
 
   std::string clockLine(std::string_view name,
                         const Clock *clk,
@@ -411,7 +405,15 @@ WriteInstanceSdc::write(const std::string &dir,
       continue;
     InstanceSdc instance = instanceSdc(inst);
     std::string sdc_file = instance.path + ".sdc";
-    std::filesystem::path file = std::filesystem::path(dir) / sdc_file;
+    // An escaped instance name can hold anything: never write outside dir.
+    std::filesystem::path relative_file
+      = std::filesystem::path(sdc_file).lexically_normal();
+    if (relative_file.is_absolute() || *relative_file.begin() == "..") {
+      report_->warn(2303, "write_instance_sdc: {} is not written; its name would"
+                    " put the file outside {}.", instance.path, dir);
+      continue;
+    }
+    std::filesystem::path file = std::filesystem::path(dir) / relative_file;
     std::filesystem::create_directories(file.parent_path());
     std::ofstream stream(file);
     stream << instance.sdc;
@@ -529,14 +531,16 @@ WriteInstanceSdc::findPorts()
     PinSeq drivers = netDrivers(pin);
     InstancePort port{pin, sdc_network_->portName(pin), dir->isInput(), dir->isOutput(),
               drivers, drivers.empty() ? nullptr : drivers[0], {}};
-    if (port.driver) {
-      ClockSet clks = search_->clocks(port.driver, mode_);
+    ClockSet clks;
+    for (const Pin *driver : drivers) {
+      ClockSet driver_clks = search_->clocks(driver, mode_);
+      clks.insert(driver_clks.begin(), driver_clks.end());
       // A clock's source pin carries it even before an arrival is found there.
-      ClockSet *pin_clks = sdc_->findLeafPinClocks(port.driver);
+      ClockSet *pin_clks = sdc_->findLeafPinClocks(driver);
       if (pin_clks)
         clks.insert(pin_clks->begin(), pin_clks->end());
-      port.clocks.assign(clks.begin(), clks.end());
     }
+    port.clocks.assign(clks.begin(), clks.end());
     ports_.push_back(port);
   }
   delete pin_iter;
@@ -606,6 +610,17 @@ std::string
 WriteInstanceSdc::timeText(double time) const
 {
   return sta::format("{:.4f}", time);
+}
+
+// The virtual clock that captures the output paths launched by clk, under a
+// name no clock of the design has.
+std::string
+WriteInstanceSdc::captureClockName(const Clock *clk) const
+{
+  std::string name = clk->name() + "_sdc_capture";
+  while (sdc_->findClock(name))
+    name += "_";
+  return name;
 }
 
 bool
@@ -863,32 +878,40 @@ WriteInstanceSdc::groupLines(const ConstClockSeq &captures) const
 //
 ////////////////////////////////////////////////////////////////
 
-// Input delays of one input port: the arrival at its driver after each clock
-// edge that launches a path to it.
+// Input delays of one input port: the arrival at the drivers of its net after
+// each clock edge that launches a path to it, the earliest and the latest
+// over the drivers.
 std::vector<WriteInstanceSdc::DelayRow>
 WriteInstanceSdc::inputRows(const InstancePort &port) const
 {
   std::vector<DelayRow> rows;
-  Vertex *vertex, *bidirect_vertex;
-  graph_->pinVertices(port.driver, vertex, bidirect_vertex);
-  if (vertex == nullptr)
-    return rows;
-  DelaysWrtClks arrivals = search_->arrivalsWrtClks(vertex, scene_);
+  std::vector<DelaysWrtClks> driver_arrivals;
+  for (const Pin *driver : port.drivers) {
+    Vertex *vertex = graph_->pinDrvrVertex(driver);
+    if (vertex)
+      driver_arrivals.push_back(search_->arrivalsWrtClks(vertex, scene_));
+  }
   for (const Clock *clk : sdc_->clocks()) {
     for (const RiseFall *clk_rf : RiseFall::range()) {
       const ClockEdge *clk_edge = clk->edge(clk_rf);
-      auto found = arrivals.find(clk_edge);
-      if (found == arrivals.end())
-        continue;
       for (const RiseFall *rf : RiseFall::range()) {
         DelayRow row{clk, clk_rf == RiseFall::fall(), rf, {}, {}};
-        for (const MinMax *min_max : MinMax::range()) {
-          Delay arrival;
-          bool exists;
-          found->second.value(rf, min_max, arrival, exists);
-          if (exists) {
-            OptTime &time = min_max == MinMax::min() ? row.early : row.late;
-            time = scaled(delayAsFloat(arrival, min_max, this) - clk_edge->time());
+        for (DelaysWrtClks &arrivals : driver_arrivals) {
+          auto found = arrivals.find(clk_edge);
+          if (found == arrivals.end())
+            continue;
+          for (const MinMax *min_max : MinMax::range()) {
+            Delay arrival;
+            bool exists;
+            found->second.value(rf, min_max, arrival, exists);
+            if (exists) {
+              double time = scaled(delayAsFloat(arrival, min_max, this)
+                                   - clk_edge->time());
+              if (min_max == MinMax::min())
+                keepMin(row.early, time);
+              else
+                keepMax(row.late, time);
+            }
           }
         }
         if (row.early || row.late)
@@ -1088,6 +1111,8 @@ WriteInstanceSdc::exceptionHead(const ExceptionPath *exception) const
     words.emplace_back(min_max == MinMaxAll::max() ? "set_max_delay" : "set_min_delay");
     if (exception->ignoreClkLatency())
       words.emplace_back("-ignore_clock_latency");
+    if (!exception->breakPath())
+      words.emplace_back("-probe");
     return words;
   }
   words.emplace_back(exception->isFalse() ? "set_false_path" : "set_multicycle_path");

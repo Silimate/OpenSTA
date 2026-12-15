@@ -8,36 +8,7 @@ read_liberty ../examples/nangate45_slow.lib.gz
 read_verilog write_instance_sdc.v
 link_design instance_sdc_top
 
-create_clock -name clk -period 10 [get_ports clk]
-create_clock -name clk2 -period 7 [get_ports clk2]
-create_clock -name clk2_slow -period 14 -add [get_ports clk2]
-create_clock -name vclk -period 10
-create_generated_clock -name clk_div -source [get_ports clk] -divide_by 2 \
-  [get_pins u_div/div_reg/Q]
-set_clock_groups -asynchronous -name async -group {clk clk_div vclk} \
-  -group {clk2 clk2_slow}
-set_input_delay -clock vclk 1 [get_ports {a b rst}]
-set_output_delay -clock clk2 2 [get_ports {y z}]
-
-# rst reaches only u_src/rst, so u_src gets -from its port rst
-set_false_path -from [get_ports rst]
-# From a register in one instance to a register in another
-set_multicycle_path 2 -setup -from [get_cells u_src/q_reg] -to [get_cells u_dst/r_reg]
-# Through a hierarchical pin of an instance
-set_false_path -through [get_pins u_dst/en] -to [get_cells u_dst/r_reg]
-# No -to: ends at the clocks of the instance it is written for
-set_max_delay 4 -from [get_ports b]
-# Covers only one of the two start points in front of u_dst/d
-set_multicycle_path 3 -setup -from [get_ports b] -through [get_pins u_and/ZN]
-# Through a net outside u_dst that reaches it through a port
-set_false_path -through [get_nets w] -to [get_cells u_dst/u_core/s_reg]
-# Through an instance: in u_core's own SDC, through all of its ports
-set_multicycle_path 2 -hold -through [get_cells u_dst/u_core] \
-  -to [get_cells u_dst/u_core/s_reg]
-# Through a leaf pin: written as the pin of the instance that stands for it
-set_false_path -hold -through [get_pins u_dst/u_core/u_mix/A1]
-# Only inside one instance
-set_min_delay 0.1 -to [get_cells u_dst/u_core/s_reg]
+source write_instance_sdc.sdc
 
 set dir [make_result_file write_instance_sdc]
 file delete -force $dir
@@ -47,6 +18,57 @@ foreach file {u_div.sdc u_src.sdc u_dst.sdc u_dst/u_core.sdc instance_sdc.rpt
   puts "==== $file"
   report_file [file join $dir $file]
 }
+
+# Each instance timed alone with its SDC has the slack it has in the design.
+# The load outside an output is not part of the SDC, hence the tolerance.
+proc register_slacks { prefix cells } {
+  set slacks {}
+  foreach cell $cells {
+    set pin [get_pins $prefix$cell/D]
+    lappend slacks [get_property $pin slack_max] [get_property $pin slack_min]
+  }
+  return $slacks
+}
+proc same_slacks { slacks1 slacks2 } {
+  foreach slack1 $slacks1 slack2 $slacks2 {
+    if { $slack1 != $slack2 && abs($slack1 - $slack2) > 0.02 } {
+      return 0
+    }
+  }
+  return 1
+}
+set blocks {
+  u_src instance_sdc_src {q_reg valid_reg}
+  u_dst instance_sdc_dst {r_reg u_core/s_reg}
+  u_dst/u_core instance_sdc_core {s_reg}
+}
+foreach {inst module cells} $blocks {
+  set in_design($inst) [register_slacks $inst/ $cells]
+}
+foreach {inst module cells} $blocks {
+  read_verilog write_instance_sdc.v
+  link_design $module
+  read_sdc [file join $dir $inst.sdc]
+  set same [same_slacks [register_slacks "" $cells] $in_design($inst)]
+  puts "$inst alone: [expr {$same ? "same slacks" : "different slacks"}]"
+}
+read_verilog write_instance_sdc.v
+link_design instance_sdc_top
+source write_instance_sdc.sdc
+
+# Exceptions that cover only some of the logic in front of a port are left off
+# it and reported.
+# From a register in one instance to a register in another
+set_multicycle_path 2 -setup -from [get_cells u_src/q_reg] -to [get_cells u_dst/r_reg]
+# No -to: ends at the clocks of the instance it is written for
+set_max_delay 4 -from [get_ports b]
+# Covers only one of the two start points in front of u_dst/d
+set_multicycle_path 3 -setup -from [get_ports b] -through [get_pins u_and/ZN]
+file delete -force $dir
+write_instance_sdc $dir
+puts "==== instance_sdc.rpt"
+report_file [file join $dir instance_sdc.rpt]
+report_file [file join $dir u_dst.sdc]
 
 # Listed instances by name; one that is not hierarchical is skipped
 file delete -force $dir
