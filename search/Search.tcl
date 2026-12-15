@@ -1044,6 +1044,88 @@ proc worst_clock_skew { args } {
 
 ################################################################
 
+define_cmd_args "write_instance_sdc" \
+  {[-instances instances] [-scene scene] [-comment comment] [-setup_only]\
+     [-input_delay_fraction fraction] [-output_delay_fraction fraction]\
+     [-input_delay_derate derate] [-output_delay_derate derate] dir} \
+  -help {Write an SDC for each hierarchical instance into dir, so that the instance timed alone is constrained as it is inside the design: its clocks, input and output delays from the arrival and required times at its ports, and the false path, multicycle and path delay exceptions with names relative to the instance. Also writes index.json (instance to module and file) and instance_sdc.rpt (per instance, what was not carried over as it is). Files of an earlier call are not removed.} \
+  -arg_help {
+    -instances {Hierarchical instances or their path names. The default, and an empty list, is every hierarchical instance.}
+    -scene {The scene whose timing is used. The default is the current scene.}
+    -comment {A comment line for the head of each file.}
+    -setup_only {Write only -max input and output delays, no -min.}
+    -input_delay_fraction {Make every input -max delay this share of its clock period.}
+    -output_delay_fraction {Make every output -max delay this share of its clock period.}
+    -input_delay_derate {Multiply every input delay written.}
+    -output_delay_derate {Multiply every output delay written.}
+    dir {The directory to write the files to.}
+  }
+
+proc write_instance_sdc { args } {
+  parse_key_args "write_instance_sdc" args \
+    keys {-instances -scene -comment -input_delay_fraction \
+            -output_delay_fraction -input_delay_derate -output_delay_derate} \
+    flags {-setup_only}
+  check_argc_eq1 "write_instance_sdc" $args
+
+  set insts {}
+  if { [info exists keys(-instances)] } {
+    foreach arg $keys(-instances) {
+      set arg_insts {}
+      if { [is_object $arg] } {
+        set type [object_type $arg]
+        if { $type != "Instance" && $type != "InstanceSeq" } {
+          sta_error 596 "write_instance_sdc: -instances type '$type' is not an instance."
+        }
+        foreach_in_collection inst $arg {
+          lappend arg_insts $inst
+        }
+      } else {
+        lappend arg_insts [find_instance $arg]
+      }
+      foreach inst $arg_insts {
+        if { $inst == "NULL" || [$inst is_leaf] || $inst == [top_instance] } {
+          set name [expr { $inst == "NULL" ? $arg : [get_full_name $inst] }]
+          sta_warn 595 "write_instance_sdc: '$name' is not a hierarchical instance; skipped."
+        } else {
+          lappend insts $inst
+        }
+      }
+    }
+    if { $insts == {} && $keys(-instances) != {} } {
+      return
+    }
+  }
+  set scene [parse_scene keys]
+  set comment ""
+  if { [info exists keys(-comment)] } {
+    set comment $keys(-comment)
+  }
+  # A fraction below zero is none.
+  set fractions {}
+  foreach key {-input_delay_fraction -output_delay_fraction} {
+    set fraction -1.0
+    if { [info exists keys($key)] } {
+      set fraction $keys($key)
+      check_positive_float $key $fraction
+    }
+    lappend fractions $fraction
+  }
+  set derates {}
+  foreach key {-input_delay_derate -output_delay_derate} {
+    set derate 1.0
+    if { [info exists keys($key)] } {
+      set derate $keys($key)
+      check_positive_float $key $derate
+    }
+    lappend derates $derate
+  }
+  write_instance_sdc_cmd [file nativename [lindex $args 0]] $insts $scene $comment \
+    [info exists flags(-setup_only)] {*}$fractions {*}$derates
+}
+
+################################################################
+
 define_cmd_args "write_timing_model" {[-scalar]
                                         [-scene scene] \
                                         [-library_name lib_name]\

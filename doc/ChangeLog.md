@@ -3,6 +3,15 @@
 This file summarizes user visible changes for each release.
 See [API changes](ApiChanges.md) for changes to the STA API.
 
+## 2026/12/15
+
+The new `write_instance_sdc` command writes an SDC for each
+hierarchical instance of a timed design, so that the instance timed on
+its own is constrained as it is inside the design: its clocks, input
+and output delays from the arrival and required times at its ports,
+clock groups, and the false path, multicycle and path delay exceptions
+with names relative to the instance.
+
 ## 2026/11/03
 
 `write_timing_model -scalar` leaves `set_input_delay` and
