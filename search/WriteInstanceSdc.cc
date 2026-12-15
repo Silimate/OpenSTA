@@ -94,23 +94,6 @@ tclList(const StringSeq &objects)
   return "[list " + join(objects) + "]";
 }
 
-static std::string
-jsonString(std::string_view text)
-{
-  std::string out = "\"";
-  for (char ch : text) {
-    if (ch == '\\' || ch == '"')
-      out += '\\';
-    if (ch == '\n')
-      out += "\\n";
-    else if (ch == '\t')
-      out += "\\t";
-    else
-      out += ch;
-  }
-  return out + "\"";
-}
-
 ////////////////////////////////////////////////////////////////
 
 class WriteInstanceSdc : public StaState
@@ -249,10 +232,9 @@ WriteInstanceSdc::write(const std::string &dir,
                           instance.path, instance.module, join(instance.clocks));
     for (const std::string &note : instance.notes)
       report += "  " + note + "\n";
-    index_lines.push_back(sta::format("  {}: {{\"module\": {}, \"sdc\": {}}}",
-                                      jsonString(instance.path),
-                                      jsonString(instance.module),
-                                      jsonString(relative_file.string())));
+    index_lines.push_back(sta::format("  \"{}\": {{\"module\": \"{}\", \"sdc\": \"{}\"}}",
+                                      instance.path, instance.module,
+                                      relative_file.string()));
   }
   // Written last, so they never describe files that failed to be written.
   std::string index = "{\n" + join(index_lines, ",\n") + "\n}\n";
