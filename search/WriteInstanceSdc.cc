@@ -229,6 +229,8 @@ private:
   // A -through as timing sees it, found once for all instances.
   struct Thru
   {
+    // The hierarchical pins the list names, each with the loads it stands for.
+    std::vector<std::pair<const Pin*, PinSeq>> named_hier_pins;
     // The leaf pins and top level ports the pin list stands for.
     PinSeq pins;
     std::unordered_map<const Pin*, size_t> pin_net;
@@ -323,7 +325,6 @@ private:
   void findThruNet(const Pin *pin,
                    const PinUSet &listed,
                    Thru &thru) const;
-  PinSeq thruLeafPins(ExceptionThru *exception_thru) const;
   const HierPin *insideHierPin(const ThruNet &net,
                                const Pin *pin) const;
   const HierPin *outputHierPin(const ThruNet &net) const;
@@ -1007,7 +1008,8 @@ WriteInstanceSdc::tightestRequireds(const InstancePort &port) const
 // relative to the capturing edge, so the capture edge is worked out first.
 // The logic behind the port is the same for both launch edges. When the
 // fall-launched required time is about a period later than the rise-launched
-// one the capture is on the fall edge, otherwise on the rise edge.
+// one the capture is on the fall edge, otherwise on the rise edge. Setup and
+// hold are captured on their own edges.
 std::vector<WriteInstanceSdc::DelayRow>
 WriteInstanceSdc::outputRows(const InstancePort &port) const
 {
@@ -1020,31 +1022,31 @@ WriteInstanceSdc::outputRows(const InstancePort &port) const
     for (const RiseFall *rf : RiseFall::range()) {
       Required rise = requireds[{clk, RiseFall::rise(), rf}];
       Required fall = requireds[{clk, RiseFall::fall(), rf}];
-      DelayRow row{clk, false, rf, {}, {}};
-      // With no setup times the hold times tell the edge the same way.
-      bool fall_capture = rise.setup && fall.setup
-        ? *fall.setup - *rise.setup > period / 2
-        : rise.hold && fall.hold && *fall.hold - *rise.hold > period / 2;
-      if (fall_capture) {
-        // Rise launch is captured at the fall edge, fall launch a period later.
-        row.clk_fall = true;
-        if (rise.setup)
-          row.late = std::max(fall_edge - *rise.setup, fall_edge + period - *fall.setup);
-        if (rise.hold)
-          keepMin(row.early, fall_edge - period - *rise.hold);
-        if (fall.hold)
-          keepMin(row.early, fall_edge - *fall.hold);
+      // Setup and hold each find their own capture edge. Rise launch captured
+      // at the fall edge has fall launch captured a period later.
+      bool setup_fall = rise.setup && fall.setup
+        && *fall.setup - *rise.setup > period / 2;
+      bool hold_fall = rise.hold && fall.hold
+        && *fall.hold - *rise.hold > period / 2;
+      OptTime late, early;
+      if (setup_fall)
+        late = std::max(fall_edge - *rise.setup, fall_edge + period - *fall.setup);
+      if (hold_fall)
+        early = std::min(fall_edge - period - *rise.hold, fall_edge - *fall.hold);
+      for (const Required &required : {rise, fall}) {
+        if (required.setup && !setup_fall)
+          keepMax(late, rise_edge + period - *required.setup);
+        if (required.hold && !hold_fall)
+          keepMin(early, rise_edge - *required.hold);
       }
+      if (late && early && setup_fall == hold_fall)
+        rows.push_back({clk, setup_fall, rf, early, late});
       else {
-        for (const Required &required : {rise, fall}) {
-          if (required.setup)
-            keepMax(row.late, rise_edge + period - *required.setup);
-          if (required.hold)
-            keepMin(row.early, rise_edge - *required.hold);
-        }
+        if (late)
+          rows.push_back({clk, setup_fall, rf, {}, late});
+        if (early)
+          rows.push_back({clk, hold_fall, rf, early, {}});
       }
-      if (row.early || row.late)
-        rows.push_back(row);
     }
   }
   return rows;
@@ -1383,7 +1385,7 @@ WriteInstanceSdc::propagateStartFlags(const PinSet &from_pins) const
       unsigned char vertex_flags = 0;
       bool has_fanin = false;
       bool is_start = network_->isRegClkPin(pin)
-        || (sdc_->isPathDelayInternalFrom(pin) && !sdc_->isLeafPinClock(pin));
+        || (sdc_->isPathDelayInternalFromBreak(pin) && !sdc_->isLeafPinClock(pin));
       if (!is_start && searchVertex(vertex)) {
         VertexInEdgeIterator edge_iter(vertex, graph_);
         while (edge_iter.hasNext()) {
@@ -1475,11 +1477,28 @@ WriteInstanceSdc::rewriteThru(ExceptionThru *exception_thru)
     if (written.insert(hier_pin->pin).second)
       result.objects.push_back(relative(hier_pin->pin));
   };
+  // A named hierarchical pin in the instance is written as it is: it has the
+  // name the RTL gives it, and stands for exactly the paths it was named for.
+  PinUSet covered;
+  std::unordered_map<size_t, size_t> covered_outside;
   size_t unmatched_outside = thru.pins.size();
+  for (const auto &[hier_pin, loads] : thru.named_hier_pins) {
+    if (network_->isInside(hier_pin, inst_) && written.insert(hier_pin).second) {
+      result.objects.push_back(relative(hier_pin));
+      for (const Pin *load : loads) {
+        if (covered.insert(load).second && !network_->isInside(load, inst_)) {
+          covered_outside[thru.pin_net.at(load)]++;
+          unmatched_outside--;
+        }
+      }
+    }
+  }
   auto pins_inside = thru.pins_in.find(inst_);
   if (pins_inside != thru.pins_in.end()) {
     unmatched_outside -= pins_inside->second.size();
     for (const Pin *pin : pins_inside->second) {
+      if (covered.contains(pin))
+        continue;
       const HierPin *hier_pin = network_->isLoad(pin)
         ? insideHierPin(thru.nets[thru.pin_net.at(pin)], pin)
         : nullptr;
@@ -1492,10 +1511,14 @@ WriteInstanceSdc::rewriteThru(ExceptionThru *exception_thru)
     }
   }
   // An output of the instance stands for the listed loads outside it.
-  for (const ThruNet &net : thru.nets) {
+  for (size_t i = 0; i < thru.nets.size(); i++) {
+    const ThruNet &net = thru.nets[i];
     auto listed_inside = net.listed_in.find(inst_);
     size_t loads_outside = net.listed_loads
       - (listed_inside == net.listed_in.end() ? 0 : listed_inside->second);
+    auto already = covered_outside.find(i);
+    if (already != covered_outside.end())
+      loads_outside -= already->second;
     const HierPin *hier_pin = loads_outside > 0 ? outputHierPin(net) : nullptr;
     if (hier_pin) {
       write_hier_pin(hier_pin);
@@ -1588,6 +1611,21 @@ WriteInstanceSdc::outputHierPin(const ThruNet &net) const
   return nullptr;
 }
 
+// Collects the loads that paths through a hierarchical pin reach.
+class HierPinLoads : public HierPinThruVisitor
+{
+public:
+  HierPinLoads(PinSeq &loads) : loads_(loads) {}
+  void visit(const Pin *,
+             const Pin *load) override
+  {
+    loads_.push_back(load);
+  }
+
+private:
+  PinSeq &loads_;
+};
+
 // What a -through names, found once: the leaf pins its pin list stands for,
 // by instance, and for each net they are on the hierarchical pins that can
 // stand for them.
@@ -1598,7 +1636,27 @@ WriteInstanceSdc::findThru(ExceptionThru *exception_thru)
   if (found != thrus_.end())
     return found->second;
   Thru &thru = thrus_[exception_thru];
-  thru.pins = thruLeafPins(exception_thru);
+  if (exception_thru->pins()) {
+    for (const Pin *pin : *exception_thru->pins()) {
+      if (network_->isHierarchical(pin)) {
+        // The loads that the paths through the pin reach, as timing sees it.
+        PinSeq loads;
+        HierPinLoads visitor(loads);
+        visitDrvrLoadsThruHierPin(pin, network_, &visitor);
+        sort(loads, PinPathNameLess(network_));
+        loads.erase(std::unique(loads.begin(), loads.end()), loads.end());
+        thru.pins.insert(thru.pins.end(), loads.begin(), loads.end());
+        thru.named_hier_pins.push_back({pin, loads});
+      }
+      else
+        thru.pins.push_back(pin);
+    }
+    sort(thru.pins, PinPathNameLess(network_));
+    thru.pins.erase(std::unique(thru.pins.begin(), thru.pins.end()), thru.pins.end());
+    sort(thru.named_hier_pins, [this] (const auto &pin1, const auto &pin2) {
+      return network_->pathNameLess(pin1.first, pin2.first);
+    });
+  }
   PinUSet listed(thru.pins.begin(), thru.pins.end());
   for (const Pin *pin : thru.pins) {
     for (const Instance *inst = network_->instance(pin);
@@ -1693,43 +1751,6 @@ WriteInstanceSdc::findThruNet(const Pin *pin,
                    [] (const HierPin &pin1, const HierPin &pin2) {
                      return pin1.load_count > pin2.load_count;
                    });
-}
-
-// Collects the loads that paths through a hierarchical pin reach.
-class HierPinLoads : public HierPinThruVisitor
-{
-public:
-  HierPinLoads(PinSeq &loads) : loads_(loads) {}
-  void visit(const Pin *,
-             const Pin *load) override
-  {
-    loads_.push_back(load);
-  }
-
-private:
-  PinSeq &loads_;
-};
-
-// The leaf pins and top level ports a -through pin list stands for: a
-// hierarchical pin is the loads that the paths through it reach.
-PinSeq
-WriteInstanceSdc::thruLeafPins(ExceptionThru *exception_thru) const
-{
-  PinSeq pins;
-  if (exception_thru->pins()) {
-    for (const Pin *pin : *exception_thru->pins()) {
-      if (network_->isHierarchical(pin)) {
-        HierPinLoads visitor(pins);
-        visitDrvrLoadsThruHierPin(pin, network_, &visitor);
-      }
-      else
-        pins.push_back(pin);
-    }
-    sort(pins, PinPathNameLess(network_));
-    // A load is reached once from each driver.
-    pins.erase(std::unique(pins.begin(), pins.end()), pins.end());
-  }
-  return pins;
 }
 
 } // namespace sta
