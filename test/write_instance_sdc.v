@@ -17,9 +17,10 @@ module instance_sdc_top (
 
 endmodule
 
+// clk_div is bidirectional and driven from inside
 module instance_sdc_div (
   input clk,
-  output clk_div
+  inout clk_div
 );
 
   wire qn;

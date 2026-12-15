@@ -129,8 +129,9 @@ private:
     const Pin *pin;
     std::string name;
     bool is_input;
-    // The clocks that travel through the port as a clock.
-    ConstClockSeq clocks;
+    // The clocks that enter through the port, from a driver outside the
+    // instance.
+    ConstClockSeq entering_clocks;
   };
   // What write() needs of one instance.
   struct InstanceSdc
@@ -332,16 +333,19 @@ WriteInstanceSdc::findPorts()
     PortDirection *dir = network_->direction(pin);
     // A clock can enter through a bidirectional port too.
     InstancePort port{pin, sdc_network_->portName(pin), dir->isAnyInput(), {}};
-    ClockSet clks;
+    ClockSet entering_clks;
     for (const Pin *driver : netDrivers(pin)) {
       ClockSet driver_clks = search_->clocks(driver, mode_);
-      clks.insert(driver_clks.begin(), driver_clks.end());
       // A clock's source pin carries it even before an arrival is found there.
       ClockSet *pin_clks = sdc_->findLeafPinClocks(driver);
       if (pin_clks)
-        clks.insert(pin_clks->begin(), pin_clks->end());
+        driver_clks.insert(pin_clks->begin(), pin_clks->end());
+      // A bidirectional port can be driven from inside the instance. A clock
+      // from there does not enter: it keeps its definition inside.
+      if (!network_->isInside(driver, inst_))
+        entering_clks.insert(driver_clks.begin(), driver_clks.end());
     }
-    port.clocks.assign(clks.begin(), clks.end());
+    port.entering_clocks.assign(entering_clks.begin(), entering_clks.end());
     ports_.push_back(port);
   }
   delete pin_iter;
@@ -435,7 +439,7 @@ WriteInstanceSdc::portClocks() const
   ClockPorts entering;
   for (const InstancePort &port : ports_) {
     if (port.is_input) {
-      for (const Clock *clk : port.clocks) {
+      for (const Clock *clk : port.entering_clocks) {
         auto found = std::find_if(entering.begin(), entering.end(),
                                   [=] (const auto &entry) {
                                     return entry.first == clk;
@@ -522,7 +526,7 @@ WriteInstanceSdc::generatedClockLine(const Clock *clk,
         const InstancePort *port = clk_ports[0];
         source = getObject("get_ports", port->name);
         // The master can no longer be inferred when the port has two clocks.
-        if (port->clocks.size() > 1)
+        if (port->entering_clocks.size() > 1)
           master = clk->masterClk();
       }
     }
