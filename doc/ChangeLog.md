@@ -7,8 +7,9 @@ See [API changes](ApiChanges.md) for changes to the STA API.
 
 The new `write_instance_sdc` command writes an SDC for each
 hierarchical instance of a timed design, so that the instance timed on
-its own is constrained as it is inside the design: its clocks and
-clock groups.
+its own is constrained as it is inside the design: its clocks, clock
+groups, and input and output delays from the arrival and required
+times at its ports.
 
 ## 2026/11/03
 

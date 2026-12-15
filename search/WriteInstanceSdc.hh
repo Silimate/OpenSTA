@@ -24,6 +24,7 @@
 
 #pragma once
 
+#include <optional>
 #include <string>
 
 #include "NetworkClass.hh"
@@ -38,11 +39,21 @@ class WriteInstanceSdcOptions
 public:
   // A comment line for the head of each file.
   std::string comment;
+  // Write only -max input and output delays, no -min.
+  bool setup_only = false;
+  // The -max delays are this share of their clock's period instead of the
+  // timing of the logic outside the instance.
+  std::optional<float> input_fraction;
+  std::optional<float> output_fraction;
+  // Multiplies every delay written.
+  float input_derate = 1.0;
+  float output_derate = 1.0;
 };
 
 // Write an SDC for each hierarchical instance of instances (all of them when
 // it is empty) into dir, so that the instance timed alone is constrained as
-// it is inside the design: its clocks and clock groups.
+// it is inside the design: its clocks, and input and output delays from the
+// arrival and required times at its ports.
 //
 // dir/<instance path>.sdc  One file per instance.
 // dir/index.json           Instance path -> module name and SDC file.
