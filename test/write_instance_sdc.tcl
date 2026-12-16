@@ -18,8 +18,8 @@ foreach file {u_div.sdc u_src.sdc u_dst.sdc u_dst/u_core.sdc instance_sdc.rpt
   report_file [file join $dir $file]
 }
 
-# Each instance timed alone with its SDC has the slack it has in the design.
-# The load outside an output is not part of the SDC, hence the tolerance.
+# Each instance timed alone with its SDC has the slack it has in the design:
+# its inputs have the slew and its outputs the load they have there.
 proc register_slacks { prefix cells } {
   set slacks {}
   foreach cell $cells {
@@ -30,7 +30,7 @@ proc register_slacks { prefix cells } {
 }
 proc same_slacks { slacks1 slacks2 } {
   foreach slack1 $slacks1 slack2 $slacks2 {
-    if { $slack1 != $slack2 && abs($slack1 - $slack2) > 0.02 } {
+    if { $slack1 != $slack2 && abs($slack1 - $slack2) > 0.001 } {
       return 0
     }
   }

@@ -9,8 +9,9 @@ The new `write_instance_sdc` command writes an SDC for each
 hierarchical instance of a timed design, so that the instance timed on
 its own is constrained as it is inside the design: its clocks, input
 and output delays from the arrival and required times at its ports,
-clock groups, and the false path, multicycle and path delay exceptions
-with names relative to the instance.
+the slew at its inputs and the load on its outputs, clock groups, and
+the false path, multicycle and path delay exceptions with names
+relative to the instance.
 
 ## 2026/11/03
 

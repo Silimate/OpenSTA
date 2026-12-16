@@ -42,7 +42,8 @@ public:
   // Write only -max input and output delays, no -min.
   bool setup_only = false;
   // The -max delays are this share of their clock's period instead of the
-  // timing of the logic outside the instance.
+  // timing of the logic outside the instance, whose slew (for the inputs) or
+  // load (for the outputs) is then not written.
   std::optional<float> input_fraction;
   std::optional<float> output_fraction;
   // Multiplies every delay written.
@@ -53,8 +54,9 @@ public:
 // Write an SDC for each hierarchical instance of instances (all of them when
 // it is empty) into dir, so that the instance timed alone is constrained as
 // it is inside the design: its clocks, input and output delays from the
-// arrival and required times at its ports, and the design's exceptions with
-// names made relative to the instance.
+// arrival and required times at its ports, the slew at its inputs and the
+// load on its outputs, and the design's exceptions with names made relative
+// to the instance.
 //
 // dir/<instance path>.sdc  One file per instance.
 // dir/index.json           Instance path -> module name and SDC file.

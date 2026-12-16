@@ -1048,14 +1048,14 @@ define_cmd_args "write_instance_sdc" \
   {[-instances instances] [-scene scene] [-comment comment] [-setup_only]\
      [-input_delay_fraction fraction] [-output_delay_fraction fraction]\
      [-input_delay_derate derate] [-output_delay_derate derate] dir} \
-  -help {Write an SDC for each hierarchical instance into dir, so that the instance timed alone is constrained as it is inside the design: its clocks, input and output delays from the arrival and required times at its ports, and the false path, multicycle and path delay exceptions with names relative to the instance. Also writes index.json (instance to module and file) and instance_sdc.rpt (per instance, what was not carried over as it is). Files of an earlier call are not removed.} \
+  -help {Write an SDC for each hierarchical instance into dir, so that the instance timed alone is constrained as it is inside the design: its clocks, input and output delays from the arrival and required times at its ports, the slew at its inputs and the load on its outputs, and the false path, multicycle and path delay exceptions with names relative to the instance. Also writes index.json (instance to module and file) and instance_sdc.rpt (per instance, what was not carried over as it is). Files of an earlier call are not removed.} \
   -arg_help {
     -instances {Hierarchical instances or their path names. The default, and an empty list, is every hierarchical instance.}
     -scene {The scene whose timing is used. The default is the current scene.}
     -comment {A comment line for the head of each file.}
     -setup_only {Write only -max input and output delays, no -min.}
-    -input_delay_fraction {Make every input -max delay this share of its clock period.}
-    -output_delay_fraction {Make every output -max delay this share of its clock period.}
+    -input_delay_fraction {Make every input -max delay this share of its clock period, and write no input slews.}
+    -output_delay_fraction {Make every output -max delay this share of its clock period, and write no output loads.}
     -input_delay_derate {Multiply every input delay written.}
     -output_delay_derate {Multiply every output delay written.}
     dir {The directory to write the files to.}

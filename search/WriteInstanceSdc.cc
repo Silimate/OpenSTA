@@ -25,6 +25,7 @@
 #include "search/WriteInstanceSdc.hh"
 
 #include <algorithm>
+#include <array>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -39,6 +40,7 @@
 #include "ExceptionPath.hh"
 #include "Format.hh"
 #include "Graph.hh"
+#include "GraphDelayCalc.hh"
 #include "Mode.hh"
 #include "Network.hh"
 #include "NetworkCmp.hh"
@@ -145,6 +147,44 @@ keepMax(OptTime &time,
         double other)
 {
   time = time ? std::max(*time, other) : other;
+}
+
+// The text of the values of a command, by RiseFall::index() and
+// MinMax::index().
+using RiseFallMinMaxText
+  = std::array<std::array<std::string, MinMax::index_count>, RiseFall::index_count>;
+
+// The lines of a command with a value per rise and fall, min and max, as few
+// as say the same: equal values share a line, and a value the command starts
+// from needs none.
+static void
+addRiseFallMinMaxLines(std::string_view cmd,
+                       const RiseFallMinMaxText &values,
+                       std::string_view default_value,
+                       const std::string &target,
+                       StringSeq &lines)
+{
+  auto add = [&] (const std::string &value, std::string_view flags) {
+    if (value != default_value)
+      lines.push_back(sta::format("{} {}{} {}", cmd, value, flags, target));
+  };
+  size_t min = MinMax::minIndex(), max = MinMax::maxIndex();
+  auto add_min_max = [&] (const auto &min_max, const std::string &flags) {
+    if (min_max[min] == min_max[max])
+      add(min_max[min], flags);
+    else {
+      add(min_max[min], flags + " -min");
+      add(min_max[max], flags + " -max");
+    }
+  };
+  const auto &rise = values[RiseFall::riseIndex()];
+  const auto &fall = values[RiseFall::fallIndex()];
+  if (rise == fall)
+    add_min_max(rise, "");
+  else {
+    add_min_max(rise, " -rise");
+    add_min_max(fall, " -fall");
+  }
 }
 
 static void
@@ -297,7 +337,13 @@ private:
   Requireds tightestRequireds(const InstancePort &port) const;
   std::vector<DelayRow> outputRows(const InstancePort &port) const;
   StringSeq delayLines(ConstClockSeq &launches,
-                       ConstClockSeq &captures) const;
+                       ConstClockSeq &captures,
+                       StringSeq &slew_load_lines) const;
+  void addInputSlewLines(const InstancePort &port,
+                         StringSeq &lines) const;
+  void addOutputLoadLines(const InstancePort &port,
+                          PinUSet &loaded_drivers,
+                          StringSeq &lines) const;
   void addDelayLines(const InstancePort &port,
                      DelayRow row,
                      bool is_input,
@@ -484,7 +530,8 @@ WriteInstanceSdc::instanceSdc(const Instance *inst)
   StringSeq clock_lines = portClockLines(entering);
   StringSeq inside_lines = insideClockLines(entering);
   ConstClockSeq launches, captures;
-  StringSeq delay_lines = delayLines(launches, captures);
+  StringSeq slew_load_lines;
+  StringSeq delay_lines = delayLines(launches, captures, slew_load_lines);
   // A clock that launches or captures a boundary path without entering the
   // instance is a virtual clock.
   for (const ConstClockSeq *clks : {&launches, &captures}) {
@@ -512,9 +559,11 @@ WriteInstanceSdc::instanceSdc(const Instance *inst)
                            path_, result.module);
   if (!options_.comment.empty())
     result.sdc += "# " + options_.comment + "\n";
-  result.sdc += "set_units -time " + units_->timeUnit()->scaleAbbrevSuffix() + "\n";
+  result.sdc += "set_units -time " + units_->timeUnit()->scaleAbbrevSuffix()
+    + " -capacitance " + units_->capacitanceUnit()->scaleAbbrevSuffix() + "\n";
   for (const StringSeq &lines : {clock_lines, capture_lines, inside_lines,
                                  groupLines(captures), delay_lines,
+                                 slew_load_lines,
                                  capture_false_paths, exception_lines}) {
     for (const std::string &line : lines)
       result.sdc += line + "\n";
@@ -1064,14 +1113,26 @@ WriteInstanceSdc::outputRows(const InstancePort &port) const
 // The set_input_delay and set_output_delay lines of the instance. launches
 // are the clocks the input delays name, captures the clocks whose launches
 // the output delays stand for, each written against its capture clock.
+// slew_load_lines takes the slew at each input and the load outside each
+// output, read at the same ports.
 StringSeq
 WriteInstanceSdc::delayLines(ConstClockSeq &launches,
-                             ConstClockSeq &captures) const
+                             ConstClockSeq &captures,
+                             StringSeq &slew_load_lines) const
 {
   StringSeq lines;
+  PinUSet loaded_drivers;
   for (const InstancePort &port : ports_) {
+    if (port.driver == nullptr)
+      continue;
+    // A fraction stands for logic outside that is not the design's, so its
+    // slew or load is not written either.
+    if (port.is_input && !options_.input_fraction)
+      addInputSlewLines(port, slew_load_lines);
+    if (port.is_output && !options_.output_fraction)
+      addOutputLoadLines(port, loaded_drivers, slew_load_lines);
     // A port a clock travels through, in or out, carries no data delay.
-    if (port.driver == nullptr || !port.clocks.empty())
+    if (!port.clocks.empty())
       continue;
     if (port.is_input) {
       for (const DelayRow &row : inputRows(port))
@@ -1083,6 +1144,80 @@ WriteInstanceSdc::delayLines(ConstClockSeq &launches,
     }
   }
   return lines;
+}
+
+// The slew at the drivers of an input's net outside the instance, the
+// smallest and the largest over them, so the cells behind the port are driven
+// as in the design.
+void
+WriteInstanceSdc::addInputSlewLines(const InstancePort &port,
+                                    StringSeq &lines) const
+{
+  RiseFallMinMaxText slews;
+  for (const RiseFall *rf : RiseFall::range()) {
+    for (const MinMax *min_max : MinMax::range()) {
+      DcalcAPIndex ap_index = scene_->dcalcAnalysisPtIndex(min_max);
+      OptTime slew;
+      for (const Pin *driver : port.drivers) {
+        Vertex *vertex = graph_->pinDrvrVertex(driver);
+        if (vertex == nullptr || network_->isInside(driver, inst_))
+          continue;
+        double driver_slew = scaled(delayAsFloat(graph_->slew(vertex, rf, ap_index)));
+        if (min_max == MinMax::min())
+          keepMin(slew, driver_slew);
+        else
+          keepMax(slew, driver_slew);
+      }
+      if (!slew)
+        return;
+      slews[rf->index()][min_max->index()] = timeText(*slew);
+    }
+  }
+  addRiseFallMinMaxLines("set_input_transition", slews, timeText(0.0),
+                         getObject("get_ports", port.name), lines);
+}
+
+// The capacitance a driver inside the instance sees on an output's net in
+// the design, less the pins of the instance on the net, which timing the
+// instance alone adds back. loaded_drivers are the drivers that have their
+// load: two ports on one net share it.
+void
+WriteInstanceSdc::addOutputLoadLines(const InstancePort &port,
+                                     PinUSet &loaded_drivers,
+                                     StringSeq &lines) const
+{
+  auto inside = std::find_if(port.drivers.begin(), port.drivers.end(),
+                             [&] (const Pin *driver) {
+                               return network_->isInside(driver, inst_);
+                             });
+  if (inside == port.drivers.end() || !loaded_drivers.insert(*inside).second)
+    return;
+  PinSeq inside_pins;
+  PinConnectedPinIterator *pin_iter = network_->connectedPinIterator(port.pin);
+  while (pin_iter->hasNext()) {
+    const Pin *pin = pin_iter->next();
+    if (network_->isInside(pin, inst_))
+      inside_pins.push_back(pin);
+  }
+  delete pin_iter;
+
+  auto cap_text = [&] (double cap) {
+    return sta::format("{:.6f}", cap / units_->capacitanceUnit()->scale());
+  };
+  RiseFallMinMaxText loads;
+  for (const RiseFall *rf : RiseFall::range()) {
+    for (const MinMax *min_max : MinMax::range()) {
+      float pin_cap, wire_cap;
+      graph_delay_calc_->loadCap(*inside, rf, scene_, min_max, pin_cap, wire_cap);
+      float inside_cap = 0.0;
+      for (const Pin *pin : inside_pins)
+        inside_cap += sdc_->pinCapacitance(pin, rf, scene_, min_max);
+      loads[rf->index()][min_max->index()]
+        = cap_text(std::max(0.0f, pin_cap + wire_cap - inside_cap));
+    }
+  }
+  addRiseFallMinMaxLines("set_load", loads, cap_text(0.0),
+                         getObject("get_ports", port.name), lines);
 }
 
 // The -max and -min lines of one delay, after the options. clks takes the
