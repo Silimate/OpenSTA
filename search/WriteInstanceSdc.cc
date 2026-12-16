@@ -559,8 +559,10 @@ WriteInstanceSdc::instanceSdc(const Instance *inst)
                            path_, result.module);
   if (!options_.comment.empty())
     result.sdc += "# " + options_.comment + "\n";
+  // Loads are written in fF whatever the unit of the library, which can be
+  // one set_units has no name for, such as 10fF.
   result.sdc += "set_units -time " + units_->timeUnit()->scaleAbbrevSuffix()
-    + " -capacitance " + units_->capacitanceUnit()->scaleAbbrevSuffix() + "\n";
+    + " -capacitance fF\n";
   for (const StringSeq &lines : {clock_lines, capture_lines, inside_lines,
                                  groupLines(captures), delay_lines,
                                  slew_load_lines,
@@ -1201,9 +1203,7 @@ WriteInstanceSdc::addOutputLoadLines(const InstancePort &port,
   }
   delete pin_iter;
 
-  auto cap_text = [&] (double cap) {
-    return sta::format("{:.6f}", cap / units_->capacitanceUnit()->scale());
-  };
+  auto cap_text = [] (double cap) { return sta::format("{:.6f}", cap / 1e-15); };
   RiseFallMinMaxText loads;
   for (const RiseFall *rf : RiseFall::range()) {
     for (const MinMax *min_max : MinMax::range()) {
