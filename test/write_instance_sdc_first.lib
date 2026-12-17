@@ -1,0 +1,19 @@
+/* Read before the cell library: the slew on a port is in the thresholds of
+   the first library read, which are not those of the cells. */
+library (write_instance_sdc_first) {
+  delay_model : table_lookup;
+  time_unit : "1ns";
+  voltage_unit : "1V";
+  current_unit : "1mA";
+  pulling_resistance_unit : "1kohm";
+  capacitive_load_unit (1,ff);
+  slew_derate_from_library : 1.0;
+  slew_lower_threshold_pct_fall : 10.0;
+  slew_lower_threshold_pct_rise : 10.0;
+  slew_upper_threshold_pct_fall : 90.0;
+  slew_upper_threshold_pct_rise : 90.0;
+  input_threshold_pct_fall : 50.0;
+  input_threshold_pct_rise : 50.0;
+  output_threshold_pct_fall : 50.0;
+  output_threshold_pct_rise : 50.0;
+}

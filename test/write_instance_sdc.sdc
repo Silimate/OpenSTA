@@ -8,6 +8,10 @@ set_clock_groups -asynchronous -name async -group {clk clk_div vclk} \
   -group {clk2 clk2_slow}
 set_input_delay -clock vclk 1 [get_ports {a b rst}]
 set_output_delay -clock clk2 2 [get_ports {y z}]
+set_input_transition 0.1 [get_ports {clk a}]
+set_input_transition -min 0.05 [get_ports a]
+set_input_transition -fall 0.2 [get_ports b]
+set_load 2 [get_ports z]
 
 # rst reaches only u_src/rst, so u_src gets -from its port rst
 set_false_path -from [get_ports rst]

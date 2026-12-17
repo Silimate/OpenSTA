@@ -53,8 +53,9 @@ public:
 // Write an SDC for each hierarchical instance of instances (all of them when
 // it is empty) into dir, so that the instance timed alone is constrained as
 // it is inside the design: its clocks, input and output delays from the
-// arrival and required times at its ports, and the design's exceptions with
-// names made relative to the instance.
+// arrival and required times at its ports, the slew at its inputs and the
+// load on its outputs, and the design's exceptions with names made relative
+// to the instance.
 //
 // dir/<instance path>.sdc  One file per instance.
 // dir/index.json           Instance path -> module name and SDC file.
