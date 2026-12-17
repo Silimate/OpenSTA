@@ -41,6 +41,7 @@
 #include "Format.hh"
 #include "Graph.hh"
 #include "GraphDelayCalc.hh"
+#include "Liberty.hh"
 #include "Mode.hh"
 #include "Network.hh"
 #include "NetworkCmp.hh"
@@ -339,6 +340,9 @@ private:
   StringSeq delayLines(ConstClockSeq &launches,
                        ConstClockSeq &captures,
                        StringSeq &slew_load_lines) const;
+  double portSlew(const Pin *driver,
+                  const RiseFall *rf,
+                  double slew) const;
   void addInputSlewLines(const InstancePort &port,
                          StringSeq &lines) const;
   void addOutputLoadLines(const InstancePort &port,
@@ -1146,6 +1150,28 @@ WriteInstanceSdc::delayLines(ConstClockSeq &launches,
   return lines;
 }
 
+// The slew of a driver as a port has to state it. A slew is the time between
+// two thresholds of its library, and the slew on a port is read with the
+// thresholds of the first library read, so it is converted to those.
+double
+WriteInstanceSdc::portSlew(const Pin *driver,
+                           const RiseFall *rf,
+                           double slew) const
+{
+  auto threshold_span = [&] (const LibertyLibrary *library) {
+    return (library->slewUpperThreshold(rf) - library->slewLowerThreshold(rf))
+      / library->slewDerateFromLibrary();
+  };
+  const LibertyLibrary *port_library = network_->defaultLibertyLibrary();
+  // A top level port is itself in the first library's thresholds.
+  const LibertyPort *liberty_port = network_->isTopLevelPort(driver) ? nullptr
+    : network_->libertyPort(driver);
+  if (liberty_port == nullptr || port_library == nullptr)
+    return slew;
+  const LibertyLibrary *driver_library = liberty_port->libertyCell()->libertyLibrary();
+  return slew * threshold_span(port_library) / threshold_span(driver_library);
+}
+
 // The slew at the drivers of an input's net outside the instance, the
 // smallest and the largest over them, so the cells behind the port are driven
 // as in the design.
@@ -1162,7 +1188,9 @@ WriteInstanceSdc::addInputSlewLines(const InstancePort &port,
         Vertex *vertex = graph_->pinDrvrVertex(driver);
         if (vertex == nullptr || network_->isInside(driver, inst_))
           continue;
-        double driver_slew = scaled(delayAsFloat(graph_->slew(vertex, rf, ap_index)));
+        double driver_slew = portSlew(driver, rf,
+                                      scaled(delayAsFloat(graph_->slew(vertex, rf,
+                                                                       ap_index))));
         if (min_max == MinMax::min())
           keepMin(slew, driver_slew);
         else

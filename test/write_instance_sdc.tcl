@@ -4,6 +4,8 @@
 # an instance boundary. write_instance_sdc is the first command that needs
 # timing.
 source helpers.tcl
+# A first library with other slew thresholds than the cells' library
+read_liberty write_instance_sdc_first.lib
 read_liberty ../examples/nangate45_slow.lib.gz
 read_verilog write_instance_sdc.v
 link_design instance_sdc_top
