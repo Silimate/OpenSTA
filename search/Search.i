@@ -34,6 +34,7 @@
 #include "search/Levelize.hh"
 #include "search/ReportPath.hh"
 #include "search/Tag.hh"
+#include "search/WriteInstanceSdc.hh"
 #include "PathExpanded.hh"
 #include "Bfs.hh"
 #include "Scene.hh"
@@ -920,6 +921,22 @@ check_timing_cmd(bool no_input_delay,
                           reg_multiple_clks, reg_no_clks,
                           unconstrained_endpoints,
                           loops, generated_clks);
+}
+
+////////////////////////////////////////////////////////////////
+
+void
+write_instance_sdc_cmd(const char *dir,
+                       InstanceSeq *instances,
+                       const Scene *scene,
+                       const char *comment)
+{
+  Sta *sta = Sta::sta();
+  sta->ensureLinked();
+  WriteInstanceSdcOptions options;
+  options.comment = comment;
+  // An empty list arrives as no list.
+  writeInstanceSdc(dir, instances ? *instances : InstanceSeq(), options, scene, sta);
 }
 
 ////////////////////////////////////////////////////////////////
