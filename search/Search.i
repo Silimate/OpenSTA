@@ -929,12 +929,25 @@ void
 write_instance_sdc_cmd(const char *dir,
                        InstanceSeq *instances,
                        const Scene *scene,
-                       const char *comment)
+                       const char *comment,
+                       bool setup_only,
+                       float input_fraction,
+                       float output_fraction,
+                       float input_derate,
+                       float output_derate)
 {
   Sta *sta = Sta::sta();
   sta->ensureLinked();
   WriteInstanceSdcOptions options;
   options.comment = comment;
+  options.setup_only = setup_only;
+  // A fraction below zero is none.
+  if (input_fraction >= 0.0)
+    options.input_fraction = input_fraction;
+  if (output_fraction >= 0.0)
+    options.output_fraction = output_fraction;
+  options.input_derate = input_derate;
+  options.output_derate = output_derate;
   // An empty list arrives as no list.
   writeInstanceSdc(dir, instances ? *instances : InstanceSeq(), options, scene, sta);
 }
