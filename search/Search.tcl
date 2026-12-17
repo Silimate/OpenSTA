@@ -1054,8 +1054,8 @@ define_cmd_args "write_instance_sdc" \
     -scene {The scene whose timing is used. The default is the current scene.}
     -comment {A comment line for the head of each file.}
     -setup_only {Write only -max input and output delays, no -min.}
-    -input_delay_fraction {Make every input -max delay this share of its clock period, and write no input slews.}
-    -output_delay_fraction {Make every output -max delay this share of its clock period, and write no output loads.}
+    -input_delay_fraction {Make every input -max delay this share of its clock period.}
+    -output_delay_fraction {Make every output -max delay this share of its clock period.}
     -input_delay_derate {Multiply every input delay written.}
     -output_delay_derate {Multiply every output delay written.}
     dir {The directory to write the files to.}

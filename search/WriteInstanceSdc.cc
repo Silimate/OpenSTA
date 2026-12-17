@@ -1127,11 +1127,9 @@ WriteInstanceSdc::delayLines(ConstClockSeq &launches,
   for (const InstancePort &port : ports_) {
     if (port.driver == nullptr)
       continue;
-    // A fraction stands for logic outside that is not the design's, so its
-    // slew or load is not written either.
-    if (port.is_input && !options_.input_fraction)
+    if (port.is_input)
       addInputSlewLines(port, slew_load_lines);
-    if (port.is_output && !options_.output_fraction)
+    if (port.is_output)
       addOutputLoadLines(port, loaded_drivers, slew_load_lines);
     // A port a clock travels through, in or out, carries no data delay.
     if (!port.clocks.empty())

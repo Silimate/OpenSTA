@@ -42,8 +42,7 @@ public:
   // Write only -max input and output delays, no -min.
   bool setup_only = false;
   // The -max delays are this share of their clock's period instead of the
-  // timing of the logic outside the instance, whose slew (for the inputs) or
-  // load (for the outputs) is then not written.
+  // timing of the logic outside the instance.
   std::optional<float> input_fraction;
   std::optional<float> output_fraction;
   // Multiplies every delay written.
