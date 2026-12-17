@@ -52,13 +52,14 @@ public:
 
 // Write an SDC for each hierarchical instance of instances (all of them when
 // it is empty) into dir, so that the instance timed alone is constrained as
-// it is inside the design: its clocks, and input and output delays from the
-// arrival and required times at its ports.
+// it is inside the design: its clocks, input and output delays from the
+// arrival and required times at its ports, and the design's exceptions with
+// names made relative to the instance.
 //
 // dir/<instance path>.sdc  One file per instance.
 // dir/index.json           Instance path -> module name and SDC file.
-// dir/instance_sdc.rpt     Per instance, its clocks and what was not carried
-//                          over as it is.
+// dir/instance_sdc.rpt     Per instance, its clocks and each exception that
+//                          was not carried over as it is.
 void
 writeInstanceSdc(const std::string &dir,
                  const InstanceSeq &instances,

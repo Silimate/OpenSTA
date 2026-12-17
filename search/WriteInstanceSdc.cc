@@ -29,11 +29,14 @@
 #include <fstream>
 #include <map>
 #include <tuple>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
 #include "Clock.hh"
 #include "ClockGroups.hh"
+#include "ContainerHelpers.hh"
+#include "ExceptionPath.hh"
 #include "Format.hh"
 #include "Graph.hh"
 #include "Mode.hh"
@@ -45,8 +48,10 @@
 #include "Scene.hh"
 #include "Sdc.hh"
 #include "Search.hh"
+#include "search/Sim.hh"
 #include "Sta.hh"
 #include "StringUtil.hh"
+#include "TimingRole.hh"
 #include "Units.hh"
 
 namespace sta {
@@ -115,6 +120,17 @@ jsonString(std::string_view text)
       out += ch;
   }
   return out + "\"";
+}
+
+static std::string_view
+transitionPrefix(const RiseFallBoth *rf)
+{
+  if (rf == RiseFallBoth::rise())
+    return "-rise_";
+  else if (rf == RiseFallBoth::fall())
+    return "-fall_";
+  else
+    return "-";
 }
 
 static void
@@ -191,12 +207,62 @@ private:
     StringSeq clocks;
     StringSeq notes;
     size_t delay_count;
+    size_t exception_count;
+  };
+  // A hierarchical pin that can stand for leaf pins in a -through: every
+  // load it has on its net is listed there.
+  struct HierPin
+  {
+    const Pin *pin;
+    const Instance *inst;
+    size_t load_count;
+  };
+  // One net that listed -through pins are on.
+  struct ThruNet
+  {
+    size_t listed_loads = 0;
+    // Listed loads at or below each instance.
+    std::unordered_map<const Instance*, size_t> listed_in;
+    // By instance, its input pin on the net: stands for the loads inside.
+    std::unordered_map<const Instance*, HierPin> input_pins;
+    // Output pins on the net, most loads first: stand for the loads outside.
+    std::vector<HierPin> output_pins;
+  };
+  // A -through as timing sees it, found once for all instances.
+  struct Thru
+  {
+    // The hierarchical pins the list names, each with the loads it stands for.
+    std::vector<std::pair<const Pin*, PinSeq>> named_hier_pins;
+    // The leaf pins and top level ports the list names itself.
+    std::unordered_set<const Pin*> named_leaf_pins;
+    // The leaf pins and top level ports the pin list stands for.
+    PinSeq pins;
+    std::unordered_map<const Pin*, size_t> pin_net;
+    std::vector<ThruNet> nets;
+    // The listed pins at or below each instance.
+    std::unordered_map<const Instance*, PinSeq> pins_in;
+    // For each listed net, by instance, its pins on the net.
+    std::vector<std::unordered_map<const Instance*, PinSeq>> net_pins;
+  };
+  struct ThruObjects
+  {
+    StringSeq objects;
+    // The list named something outside the instance.
+    bool had_outside = false;
+    // Leaf pins written by their own names, which synthesis gives.
+    int leaf_pins = 0;
   };
   using ClockPorts = std::vector<std::pair<const Clock*,
                                            std::vector<const InstancePort*>>>;
   // By launching clock, clock edge and data transition.
   using Requireds = std::map<std::tuple<const Clock*, const RiseFall*, const RiseFall*>,
                              Required>;
+  using PinUSet = std::unordered_set<const Pin*>;
+  // By port driver, whether the start points of the logic in front of it are
+  // named by a -from: start_hit when some is, start_miss when some is not.
+  using StartFlags = std::unordered_map<const Pin*, unsigned char>;
+  static constexpr unsigned char start_hit = 1;
+  static constexpr unsigned char start_miss = 2;
 
   void collectInstances(const Instance *parent,
                         InstanceSeq &instances) const;
@@ -205,6 +271,8 @@ private:
   PinSeq netDrivers(const Pin *pin) const;
   std::string relativeName(std::string_view path_name) const;
   std::string relative(const Pin *pin) const;
+  std::string relative(const Instance *inst) const;
+  std::string relative(const Net *net) const;
   double scaled(float time) const;
   std::string timeText(double time) const;
   bool isPresent(const Clock *clk) const;
@@ -236,12 +304,51 @@ private:
                      StringSeq &lines,
                      ConstClockSeq &clks) const;
 
+  StringSeq exceptionLines();
+  bool exceptionLine(ExceptionPath *exception,
+                     std::string &line,
+                     StringSeq &notes);
+  StringSeq exceptionHead(const ExceptionPath *exception) const;
+  StringSeq exceptionTail(ExceptionPath *exception) const;
+  void splitObjects(ExceptionFromTo *from_to,
+                    StringSeq &inside,
+                    PinUSet &outside_pins) const;
+  void rewriteFrom(ExceptionFrom *from,
+                   StringSeq &objects,
+                   StringSeq &partial_ports);
+  const StartFlags &fromStartFlags(ExceptionFrom *from);
+  void findLevelVertices();
+  std::vector<unsigned char> propagateStartFlags(const PinSet &from_pins) const;
+  bool searchVertex(const Vertex *vertex) const;
+  bool searchThru(Edge *edge) const;
+  ThruObjects rewriteThru(ExceptionThru *exception_thru);
+  void thruNetsAndInstances(ExceptionThru *exception_thru,
+                            const Thru &thru,
+                            ThruObjects &result) const;
+  const Thru &findThru(ExceptionThru *exception_thru);
+  void findThruNet(const Pin *pin,
+                   const PinUSet &listed,
+                   Thru &thru) const;
+  const HierPin *insideHierPin(const ThruNet &net,
+                               const Pin *pin) const;
+  const HierPin *outputHierPin(const ThruNet &net) const;
+
   // The call.
   WriteInstanceSdcOptions options_;
   const Scene *scene_;
   const Mode *mode_;
   const Sdc *sdc_;
   double time_scale_;
+  InstanceSeq insts_;
+  // False path, multicycle and path delay exceptions, as write_sdc orders them.
+  ExceptionPathSeq exceptions_;
+
+  // What the exceptions need of the design, found once for all instances.
+  PinUSet boundary_drivers_;
+  std::vector<Vertex*> level_vertices_;
+  VertexId max_vertex_id_;
+  std::unordered_map<ExceptionFrom*, StartFlags> from_start_flags_;
+  std::unordered_map<ExceptionThru*, Thru> thrus_;
 
   // The instance being written.
   const Instance *inst_;
@@ -277,22 +384,31 @@ WriteInstanceSdc::WriteInstanceSdc(const WriteInstanceSdcOptions &options,
   mode_(scene->mode()),
   sdc_(scene->sdc()),
   time_scale_(units_->timeUnit()->scale()),
+  max_vertex_id_(0),
   inst_(nullptr)
 {
+  for (ExceptionPath *exception : sdc_->exceptions()) {
+    // A loop breaking exception is a false path made by the timer, not a
+    // constraint.
+    if ((exception->isFalse() || exception->isMultiCycle() || exception->isPathDelay())
+        && !exception->isLoop() && !exception->isFilter())
+      exceptions_.push_back(exception);
+  }
+  sort(exceptions_, ExceptionPathLess(network_));
 }
 
 void
 WriteInstanceSdc::write(const std::string &dir,
                         const InstanceSeq &instances)
 {
-  InstanceSeq insts = instances;
-  if (insts.empty())
-    collectInstances(network_->topInstance(), insts);
+  insts_ = instances;
+  if (insts_.empty())
+    collectInstances(network_->topInstance(), insts_);
 
   std::filesystem::create_directories(dir);
   StringSeq index_lines;
   std::string report;
-  for (const Instance *inst : insts) {
+  for (const Instance *inst : insts_) {
     if (inst == network_->topInstance() || network_->isLeaf(inst))
       continue;
     InstanceSdc instance = instanceSdc(inst);
@@ -313,9 +429,10 @@ WriteInstanceSdc::write(const std::string &dir,
     if (!stream)
       report_->error(2301, "write_instance_sdc: cannot write {}.", file.string());
 
-    report += sta::format("{} (module {}): clocks {{{}}}, {} boundary delays\n",
+    report += sta::format("{} (module {}): clocks {{{}}}, {} boundary delays,"
+                          " {} exceptions\n",
                           instance.path, instance.module, join(instance.clocks),
-                          instance.delay_count);
+                          instance.delay_count, instance.exception_count);
     for (const std::string &note : instance.notes)
       report += "  " + note + "\n";
     index_lines.push_back(sta::format("  {}: {{\"module\": {}, \"sdc\": {}}}",
@@ -380,12 +497,14 @@ WriteInstanceSdc::instanceSdc(const Instance *inst)
   }
   StringSeq capture_false_paths;
   StringSeq capture_lines = captureClockLines(captures, capture_false_paths);
+  StringSeq exception_lines = exceptionLines();
 
   InstanceSdc result;
   result.path = path_;
   result.module = network_->cellName(inst);
   result.notes = notes_;
   result.delay_count = delay_lines.size();
+  result.exception_count = exception_lines.size();
   for (const Clock *clk : present_)
     result.clocks.push_back(clk->name());
   result.sdc = sta::format("# Generated by write_instance_sdc\n"
@@ -396,7 +515,7 @@ WriteInstanceSdc::instanceSdc(const Instance *inst)
   result.sdc += "set_units -time " + units_->timeUnit()->scaleAbbrevSuffix() + "\n";
   for (const StringSeq &lines : {clock_lines, capture_lines, inside_lines,
                                  groupLines(captures), delay_lines,
-                                 capture_false_paths}) {
+                                 capture_false_paths, exception_lines}) {
     for (const std::string &line : lines)
       result.sdc += line + "\n";
   }
@@ -474,6 +593,24 @@ WriteInstanceSdc::relative(const Pin *pin) const
     return getObject("get_ports", sdc_network_->portName(pin));
   else if (network_->isInside(pin_inst, inst_))
     return getObject("get_pins", relativeName(sdc_network_->pathName(pin)));
+  else
+    return "";
+}
+
+std::string
+WriteInstanceSdc::relative(const Instance *inst) const
+{
+  if (inst != inst_ && network_->isInside(inst, inst_))
+    return getObject("get_cells", relativeName(sdc_network_->pathName(inst)));
+  else
+    return "";
+}
+
+std::string
+WriteInstanceSdc::relative(const Net *net) const
+{
+  if (network_->isInside(net, inst_))
+    return getObject("get_nets", relativeName(sdc_network_->pathName(net)));
   else
     return "";
 }
@@ -985,6 +1122,649 @@ WriteInstanceSdc::addDelayLines(const InstancePort &port,
     lines.push_back(cmd + timeText(*row.late) + options + " -max" + target);
   if (row.early)
     lines.push_back(cmd + timeText(*row.early) + options + " -min" + target);
+}
+
+////////////////////////////////////////////////////////////////
+//
+// Exceptions
+//
+////////////////////////////////////////////////////////////////
+
+StringSeq
+WriteInstanceSdc::exceptionLines()
+{
+  StringSeq lines;
+  for (ExceptionPath *exception : exceptions_) {
+    std::string line;
+    StringSeq notes;
+    // Notes are kept only for an exception that reaches the instance.
+    if (exceptionLine(exception, line, notes)) {
+      if (!line.empty())
+        lines.push_back(line);
+      notes_.insert(notes_.end(), notes.begin(), notes.end());
+    }
+  }
+  return lines;
+}
+
+// The command of an exception and its flags.
+StringSeq
+WriteInstanceSdc::exceptionHead(const ExceptionPath *exception) const
+{
+  StringSeq words;
+  const MinMaxAll *min_max = exception->minMax();
+  if (exception->isPathDelay()) {
+    words.emplace_back(min_max == MinMaxAll::max() ? "set_max_delay" : "set_min_delay");
+    if (exception->ignoreClkLatency())
+      words.emplace_back("-ignore_clock_latency");
+    if (!exception->breakPath())
+      words.emplace_back("-probe");
+    return words;
+  }
+  words.emplace_back(exception->isFalse() ? "set_false_path" : "set_multicycle_path");
+  if (min_max == MinMaxAll::min())
+    words.emplace_back("-hold");
+  else if (min_max == MinMaxAll::max())
+    words.emplace_back("-setup");
+  if (exception->isMultiCycle()) {
+    // A hold multicycle counts from the start clock unless told otherwise, a
+    // setup one from the end clock.
+    if (min_max == MinMaxAll::min()) {
+      if (exception->useEndClk())
+        words.emplace_back("-end");
+    }
+    else if (!exception->useEndClk())
+      words.emplace_back("-start");
+  }
+  return words;
+}
+
+// One exception for the instance. It is written when every -from, -through
+// and -to still names something in the instance, and line is empty otherwise.
+// Returns whether the exception reaches the instance through some clause. An
+// exception with no clause at all does not: it applies to no path.
+bool
+WriteInstanceSdc::exceptionLine(ExceptionPath *exception,
+                                std::string &line,
+                                StringSeq &notes)
+{
+  StringSeq words = exceptionHead(exception);
+  const std::string cmd = words[0];
+  bool keep = true;
+  bool touches = false;
+  auto add_clause = [&] (const RiseFallBoth *rf,
+                         std::string_view key,
+                         const StringSeq &objects) {
+    keep &= !objects.empty();
+    if (!objects.empty()) {
+      touches = true;
+      words.push_back(std::string(transitionPrefix(rf)) + std::string(key));
+      words.push_back(tclList(objects));
+    }
+  };
+
+  if (exception->from()) {
+    StringSeq objects, partial_ports;
+    rewriteFrom(exception->from(), objects, partial_ports);
+    if (!partial_ports.empty()) {
+      touches = true;
+      notes.push_back(cmd + ": -from covers only part of the logic in front of "
+                      + join(partial_ports, ", ") + "; left off there, so the paths"
+                      " it covers are timed without it");
+    }
+    add_clause(exception->from()->transition(), "from", objects);
+  }
+  if (exception->thrus()) {
+    for (ExceptionThru *thru : *exception->thrus()) {
+      ThruObjects rewritten = rewriteThru(thru);
+      if (rewritten.had_outside && rewritten.objects.empty())
+        notes.push_back(cmd + ": -through is outside; not written");
+      else if (rewritten.had_outside)
+        notes.push_back(cmd + ": -through names objects outside; they are left out");
+      else if (rewritten.leaf_pins > 0)
+        notes.push_back(sta::format("{}: -through names {} pin(s) of cells that"
+                                    " synthesis names; they may not exist when the"
+                                    " instance is synthesized alone",
+                                    cmd, rewritten.leaf_pins));
+      add_clause(thru->transition(), "through", rewritten.objects);
+    }
+  }
+  ExceptionTo *to = exception->to();
+  if (to && to->hasObjects()) {
+    // Only the objects inside the instance are kept.
+    StringSeq objects;
+    PinUSet outside_pins;
+    splitObjects(to, objects, outside_pins);
+    if (!outside_pins.empty() && objects.empty())
+      notes.push_back(cmd + ": -to is outside; not written. The output delays hold"
+                      " the tightest required time behind each port");
+    add_clause(to->transition(), "to", objects);
+  }
+  else if (!exception->isFalse() && !present_.empty()) {
+    // Without -to it would also reach the paths that leave through an output,
+    // whose output delay already holds it: end it at the clocks of the
+    // instance's own registers. A false path has no required time for an
+    // output delay to hold.
+    StringSeq clocks;
+    for (const Clock *clk : present_)
+      clocks.push_back(getObject("get_clocks", clk->name()));
+    words.insert(words.end(), {"-to", tclList(clocks)});
+  }
+  StringSeq tail = exceptionTail(exception);
+  words.insert(words.end(), tail.begin(), tail.end());
+
+  if (keep && touches)
+    line = join(words);
+  return touches;
+}
+
+// What follows the clauses of an exception: the edge at its end point, its
+// value and its comment.
+StringSeq
+WriteInstanceSdc::exceptionTail(ExceptionPath *exception) const
+{
+  StringSeq words;
+  ExceptionTo *to = exception->to();
+  if (to && to->endTransition() != RiseFallBoth::riseFall())
+    words.emplace_back(to->endTransition() == RiseFallBoth::rise() ? "-rise" : "-fall");
+  if (exception->isMultiCycle())
+    words.push_back(std::to_string(exception->pathMultiplier()));
+  else if (exception->isPathDelay())
+    words.push_back(timeText(scaled(exception->delay())));
+  if (!exception->comment().empty())
+    words.insert(words.end(), {"-comment", tclWord(exception->comment())});
+  return words;
+}
+
+// Split the objects of a -from or -to at the instance boundary: the SDC
+// expressions of those inside it and of the clocks its SDC has, and the pins
+// outside it, an instance outside standing for its pins.
+void
+WriteInstanceSdc::splitObjects(ExceptionFromTo *from_to,
+                               StringSeq &inside,
+                               PinUSet &outside_pins) const
+{
+  if (from_to->pins()) {
+    for (const Pin *pin : sortByPathName(from_to->pins(), sdc_network_)) {
+      std::string object = relative(pin);
+      if (object.empty())
+        outside_pins.insert(pin);
+      else
+        inside.push_back(object);
+    }
+  }
+  if (from_to->clks()) {
+    for (const Clock *clk : sortByName(from_to->clks())) {
+      if (isPresent(clk))
+        inside.push_back(getObject("get_clocks", clk->name()));
+    }
+  }
+  if (from_to->instances()) {
+    for (const Instance *inst : sortByPathName(from_to->instances(), sdc_network_)) {
+      std::string object = relative(inst);
+      if (object.empty()) {
+        InstancePinIterator *pin_iter = network_->pinIterator(inst);
+        while (pin_iter->hasNext())
+          outside_pins.insert(pin_iter->next());
+        delete pin_iter;
+      }
+      else
+        inside.push_back(object);
+    }
+  }
+}
+
+// Rewrite a -from for the instance. An input port stands for the objects
+// outside when every start point of the logic in front of it is named by the
+// -from. partial_ports are the ports left off because only some are, or
+// because the -from is for one edge, which at a register clock pin is the
+// clock's and at a port would be the data's.
+void
+WriteInstanceSdc::rewriteFrom(ExceptionFrom *from,
+                              StringSeq &objects,
+                              StringSeq &partial_ports)
+{
+  PinUSet outside_pins;
+  splitObjects(from, objects, outside_pins);
+  if (outside_pins.empty())
+    return;
+  const StartFlags &start_flags = fromStartFlags(from);
+  bool one_edge = from->transition() != RiseFallBoth::riseFall();
+  for (const InstancePort &port : ports_) {
+    unsigned char flags = 0;
+    for (const Pin *driver : port.drivers) {
+      // Only the drivers with a named start point are kept.
+      auto found = start_flags.find(driver);
+      flags |= found == start_flags.end() ? start_miss : found->second;
+    }
+    if (!port.is_input || !(flags & start_hit))
+      continue;
+    if (flags == start_hit && !one_edge)
+      objects.push_back(getObject("get_ports", port.name));
+    else
+      partial_ports.push_back(port.name);
+  }
+}
+
+// The drivers of the ports of the instances being written, and every vertex
+// in level order, for propagateStartFlags.
+void
+WriteInstanceSdc::findLevelVertices()
+{
+  for (const Instance *inst : insts_) {
+    InstancePinIterator *pin_iter = network_->pinIterator(inst);
+    while (pin_iter->hasNext()) {
+      for (const Pin *driver : netDrivers(pin_iter->next()))
+        boundary_drivers_.insert(driver);
+    }
+    delete pin_iter;
+  }
+  VertexIterator vertex_iter(graph_);
+  while (vertex_iter.hasNext()) {
+    Vertex *vertex = vertex_iter.next();
+    level_vertices_.push_back(vertex);
+    // Vertex ids have gaps after netlist edits.
+    max_vertex_id_ = std::max(max_vertex_id_, graph_->id(vertex));
+  }
+  std::stable_sort(level_vertices_.begin(), level_vertices_.end(),
+                   [] (const Vertex *vertex1, const Vertex *vertex2) {
+                     return vertex1->level() < vertex2->level();
+                   });
+}
+
+// For every vertex, by id, whether the start points of the logic in front of
+// it are named by a -from: start_hit when some is, start_miss when some is
+// not. One pass in level order instead of a fan-in search for each port: a
+// start point (a register clock pin, the start of a path delay, or a pin with
+// nothing in front of it) is named or not, and any other pin takes what the
+// pins in front of it have. The arcs are those a fan-in search for start
+// points goes through.
+std::vector<unsigned char>
+WriteInstanceSdc::propagateStartFlags(const PinSet &from_pins) const
+{
+  std::vector<unsigned char> flags(max_vertex_id_ + 1, 0);
+  // An arc that goes back to an earlier level is part of a loop, and what
+  // comes around it needs another pass.
+  bool has_loop = false;
+  bool changed = true;
+  while (changed) {
+    changed = false;
+    for (Vertex *vertex : level_vertices_) {
+      const Pin *pin = vertex->pin();
+      unsigned char vertex_flags = 0;
+      bool has_fanin = false;
+      bool is_start = network_->isRegClkPin(pin)
+        || (sdc_->isPathDelayInternalFromBreak(pin) && !sdc_->isLeafPinClock(pin));
+      if (!is_start && searchVertex(vertex)) {
+        VertexInEdgeIterator edge_iter(vertex, graph_);
+        while (edge_iter.hasNext()) {
+          Edge *edge = edge_iter.next();
+          Vertex *from_vertex = edge->from(graph_);
+          if (searchThru(edge) && searchVertex(from_vertex)) {
+            has_fanin = true;
+            has_loop |= from_vertex->level() >= vertex->level();
+            vertex_flags |= flags[graph_->id(from_vertex)];
+          }
+          else if (edge->role() == TimingRole::latchDtoQ()
+                   && from_pins.contains(from_vertex->pin()))
+            // A latch data pin starts paths too, and a fan-in search does not
+            // go to it: the port is never all of the -from.
+            vertex_flags |= start_hit | start_miss;
+        }
+      }
+      if (!has_fanin)
+        vertex_flags |= from_pins.contains(pin) ? start_hit : start_miss;
+      unsigned char &kept = flags[graph_->id(vertex)];
+      changed |= has_loop && (kept | vertex_flags) != kept;
+      kept |= vertex_flags;
+    }
+  }
+  return flags;
+}
+
+// For the driver of each port of the instances being written, the start flags
+// of a -from. Only the drivers with a named start point are kept.
+const WriteInstanceSdc::StartFlags &
+WriteInstanceSdc::fromStartFlags(ExceptionFrom *from)
+{
+  auto found = from_start_flags_.find(from);
+  if (found != from_start_flags_.end())
+    return found->second;
+  if (level_vertices_.empty())
+    findLevelVertices();
+  std::vector<unsigned char> flags = propagateStartFlags(from->allPins(network_));
+  StartFlags &start_flags = from_start_flags_[from];
+  for (const Pin *driver : boundary_drivers_) {
+    Vertex *driver_vertex = graph_->pinDrvrVertex(driver);
+    unsigned char driver_flags = driver_vertex ? flags[graph_->id(driver_vertex)] : 0;
+    if (driver_flags & start_hit)
+      start_flags[driver] = driver_flags;
+  }
+  return start_flags;
+}
+
+// A fan-in search goes to or from a pin that is not disabled or constant.
+bool
+WriteInstanceSdc::searchVertex(const Vertex *vertex) const
+{
+  return !sdc_->isDisabledConstraint(vertex->pin())
+    && !mode_->sim()->isConstant(vertex);
+}
+
+// A fan-in search for start points goes through these arcs.
+bool
+WriteInstanceSdc::searchThru(Edge *edge) const
+{
+  const TimingRole *role = edge->role();
+  const Sim *sim = mode_->sim();
+  return (role == TimingRole::wire() || role == TimingRole::combinational()
+          || role == TimingRole::tristateEnable()
+          || role == TimingRole::tristateDisable()
+          || role == TimingRole::regClkToQ() || role == TimingRole::latchEnToQ())
+    && !sdc_->isDisabledConstraint(edge)
+    && !sim->isDisabledCond(edge)
+    && !isDisabledCondDefault(edge)
+    && !isDisabledBidirectInstPath(edge)
+    && sim->simTimingSense(edge) != TimingSense::none;
+}
+
+// Rewrite a -through for the instance.
+//
+// Timing sees a hierarchical pin as the leaf pins it stands for, and synthesis
+// names those cells. So a pin of the instance, or of an instance inside it,
+// whose loads are all listed is written by its own name, which comes from the
+// RTL and exists when the instance is synthesized alone. A net outside is the
+// ports it reaches the instance through, and the instance itself is all of
+// its ports.
+WriteInstanceSdc::ThruObjects
+WriteInstanceSdc::rewriteThru(ExceptionThru *exception_thru)
+{
+  const Thru &thru = findThru(exception_thru);
+  ThruObjects result;
+  PinUSet written;
+  auto write_hier_pin = [&] (const HierPin *hier_pin) {
+    if (written.insert(hier_pin->pin).second)
+      result.objects.push_back(relative(hier_pin->pin));
+  };
+  // A named hierarchical pin in the instance is written as it is: it has the
+  // name the RTL gives it, and stands for exactly the paths it was named for.
+  PinUSet covered;
+  std::unordered_map<size_t, size_t> covered_outside;
+  size_t unmatched_outside = thru.pins.size();
+  for (const auto &[hier_pin, loads] : thru.named_hier_pins) {
+    if (network_->isInside(hier_pin, inst_) && written.insert(hier_pin).second) {
+      result.objects.push_back(relative(hier_pin));
+      for (const Pin *load : loads) {
+        // A load the list also names itself is kept: it may be reached from
+        // another driver too.
+        if (!thru.named_leaf_pins.contains(load) && covered.insert(load).second
+            && !network_->isInside(load, inst_)) {
+          covered_outside[thru.pin_net.at(load)]++;
+          unmatched_outside--;
+        }
+      }
+    }
+  }
+  auto pins_inside = thru.pins_in.find(inst_);
+  if (pins_inside != thru.pins_in.end()) {
+    unmatched_outside -= pins_inside->second.size();
+    for (const Pin *pin : pins_inside->second) {
+      if (covered.contains(pin))
+        continue;
+      const HierPin *hier_pin = network_->isLoad(pin)
+        ? insideHierPin(thru.nets[thru.pin_net.at(pin)], pin)
+        : nullptr;
+      if (hier_pin)
+        write_hier_pin(hier_pin);
+      else {
+        result.objects.push_back(relative(pin));
+        result.leaf_pins++;
+      }
+    }
+  }
+  // An output of the instance stands for the listed loads outside it.
+  for (size_t i = 0; i < thru.nets.size(); i++) {
+    const ThruNet &net = thru.nets[i];
+    auto listed_inside = net.listed_in.find(inst_);
+    size_t loads_outside = net.listed_loads
+      - (listed_inside == net.listed_in.end() ? 0 : listed_inside->second);
+    auto already = covered_outside.find(i);
+    if (already != covered_outside.end())
+      loads_outside -= already->second;
+    const HierPin *hier_pin = loads_outside > 0 ? outputHierPin(net) : nullptr;
+    if (hier_pin) {
+      write_hier_pin(hier_pin);
+      unmatched_outside -= loads_outside;
+    }
+  }
+  result.had_outside = unmatched_outside > 0;
+
+  thruNetsAndInstances(exception_thru, thru, result);
+  return result;
+}
+
+// The nets and instances of a -through. A net outside is the ports it reaches
+// the instance through, and the instance itself is all of its ports.
+void
+WriteInstanceSdc::thruNetsAndInstances(ExceptionThru *exception_thru,
+                                       const Thru &thru,
+                                       ThruObjects &result) const
+{
+  if (exception_thru->nets()) {
+    NetSeq nets = sortByPathName(exception_thru->nets(), sdc_network_);
+    for (size_t i = 0; i < nets.size(); i++) {
+      std::string object = relative(nets[i]);
+      auto ports = thru.net_pins[i].find(inst_);
+      if (!object.empty())
+        result.objects.push_back(object);
+      else if (ports != thru.net_pins[i].end()) {
+        // A net outside reaches the instance through its ports.
+        for (const Pin *pin : ports->second)
+          result.objects.push_back(relative(pin));
+      }
+      else
+        result.had_outside = true;
+    }
+  }
+  if (exception_thru->instances()) {
+    for (const Instance *inst : sortByPathName(exception_thru->instances(),
+                                               sdc_network_)) {
+      std::string object = relative(inst);
+      if (inst == inst_) {
+        // Through the instance itself is through one of its ports.
+        result.objects.emplace_back("[all_inputs]");
+        result.objects.emplace_back("[all_outputs]");
+      }
+      else if (!object.empty())
+        result.objects.push_back(object);
+      else
+        result.had_outside = true;
+    }
+  }
+}
+
+// The hierarchical pin, of the instance or inside it, that stands for the
+// most listed loads with a listed pin inside the instance.
+const WriteInstanceSdc::HierPin *
+WriteInstanceSdc::insideHierPin(const ThruNet &net,
+                                const Pin *pin) const
+{
+  const HierPin *best = nullptr;
+  // The inputs above the pin stand for it, the outermost for the most pins.
+  const Instance *pin_inst = network_->instance(pin);
+  for (const Instance *inst = pin_inst; ; inst = network_->parent(inst)) {
+    auto input_pin = net.input_pins.find(inst);
+    if (input_pin != net.input_pins.end())
+      best = &input_pin->second;
+    if (inst == inst_)
+      break;
+  }
+  // So does an output of an instance the pin is outside of.
+  for (const HierPin &output_pin : net.output_pins) {
+    if (network_->isInside(output_pin.inst, inst_)
+        && !network_->isInside(pin_inst, output_pin.inst)) {
+      if (best == nullptr || output_pin.load_count > best->load_count)
+        best = &output_pin;
+      break;
+    }
+  }
+  return best;
+}
+
+// The output of the instance, or inside it, that stands for the most listed
+// loads. They include every listed load outside the instance.
+const WriteInstanceSdc::HierPin *
+WriteInstanceSdc::outputHierPin(const ThruNet &net) const
+{
+  for (const HierPin &output_pin : net.output_pins) {
+    if (network_->isInside(output_pin.inst, inst_))
+      return &output_pin;
+  }
+  return nullptr;
+}
+
+// Collects the loads that paths through a hierarchical pin reach.
+class HierPinLoads : public HierPinThruVisitor
+{
+public:
+  HierPinLoads(PinSeq &loads) : loads_(loads) {}
+  void visit(const Pin *,
+             const Pin *load) override
+  {
+    loads_.push_back(load);
+  }
+
+private:
+  PinSeq &loads_;
+};
+
+// What a -through names, found once: the leaf pins its pin list stands for,
+// by instance, and for each net they are on the hierarchical pins that can
+// stand for them.
+const WriteInstanceSdc::Thru &
+WriteInstanceSdc::findThru(ExceptionThru *exception_thru)
+{
+  auto found = thrus_.find(exception_thru);
+  if (found != thrus_.end())
+    return found->second;
+  Thru &thru = thrus_[exception_thru];
+  if (exception_thru->pins()) {
+    for (const Pin *pin : *exception_thru->pins()) {
+      if (network_->isHierarchical(pin)) {
+        // The loads that the paths through the pin reach, as timing sees it.
+        PinSeq loads;
+        HierPinLoads visitor(loads);
+        visitDrvrLoadsThruHierPin(pin, network_, &visitor);
+        sort(loads, PinPathNameLess(network_));
+        loads.erase(std::unique(loads.begin(), loads.end()), loads.end());
+        thru.pins.insert(thru.pins.end(), loads.begin(), loads.end());
+        thru.named_hier_pins.push_back({pin, loads});
+      }
+      else {
+        thru.pins.push_back(pin);
+        thru.named_leaf_pins.insert(pin);
+      }
+    }
+    sort(thru.pins, PinPathNameLess(network_));
+    thru.pins.erase(std::unique(thru.pins.begin(), thru.pins.end()), thru.pins.end());
+    sort(thru.named_hier_pins, [this] (const auto &pin1, const auto &pin2) {
+      return network_->pathNameLess(pin1.first, pin2.first);
+    });
+  }
+  PinUSet listed(thru.pins.begin(), thru.pins.end());
+  for (const Pin *pin : thru.pins) {
+    for (const Instance *inst = network_->instance(pin);
+         inst;
+         inst = network_->parent(inst))
+      thru.pins_in[inst].push_back(pin);
+    if (!thru.pin_net.contains(pin))
+      findThruNet(pin, listed, thru);
+  }
+  if (exception_thru->nets()) {
+    for (const Net *net : sortByPathName(exception_thru->nets(), sdc_network_)) {
+      auto &net_pins = thru.net_pins.emplace_back();
+      NetConnectedPinIterator *pin_iter = network_->connectedPinIterator(net);
+      while (pin_iter->hasNext()) {
+        const Pin *pin = pin_iter->next();
+        if (network_->isHierarchical(pin))
+          net_pins[network_->instance(pin)].push_back(pin);
+      }
+      delete pin_iter;
+    }
+  }
+  return thru;
+}
+
+// Walk the net of a listed pin once. A hierarchical pin on it can stand for
+// its loads, the ones inside its instance for an input and the ones outside
+// for an output, when all of them are listed.
+void
+WriteInstanceSdc::findThruNet(const Pin *pin,
+                              const PinUSet &listed,
+                              Thru &thru) const
+{
+  size_t net_index = thru.nets.size();
+  ThruNet &net = thru.nets.emplace_back();
+  thru.pin_net[pin] = net_index;
+  PinSeq hier_pins;
+  PinSeq drivers;
+  size_t unlisted_loads = 0;
+  std::unordered_map<const Instance*, size_t> unlisted_in;
+  PinConnectedPinIterator *pin_iter = network_->connectedPinIterator(pin);
+  while (pin_iter->hasNext()) {
+    const Pin *connected = pin_iter->next();
+    bool is_listed = listed.contains(connected);
+    if (is_listed)
+      thru.pin_net[connected] = net_index;
+    if (network_->isHierarchical(connected))
+      hier_pins.push_back(connected);
+    else if (network_->isDriver(connected))
+      drivers.push_back(connected);
+    if (network_->isLoad(connected) && !network_->isHierarchical(connected)) {
+      (is_listed ? net.listed_loads : unlisted_loads)++;
+      for (const Instance *inst = network_->instance(connected);
+           inst;
+           inst = network_->parent(inst))
+        (is_listed ? net.listed_in : unlisted_in)[inst]++;
+    }
+  }
+  delete pin_iter;
+
+  // A pin stands for every path to its loads only on a net with one driver:
+  // with two, a path from the other driver does not go through it.
+  if (drivers.size() != 1)
+    return;
+  // Two pins of an instance on one net, on the same side, stand for different
+  // loads of it that the counts below do not tell apart: neither is used.
+  std::map<std::pair<const Instance*, bool>, int> pins_of;
+  for (const Pin *hier_pin : hier_pins)
+    pins_of[{network_->instance(hier_pin),
+             network_->direction(hier_pin)->isAnyOutput()}]++;
+  for (const Pin *hier_pin : hier_pins) {
+    const Instance *inst = network_->instance(hier_pin);
+    bool is_output = network_->direction(hier_pin)->isAnyOutput();
+    if (pins_of[{inst, is_output}] > 1)
+      continue;
+    auto count_in = [=] (const std::unordered_map<const Instance*, size_t> &counts) {
+      auto found = counts.find(inst);
+      return found == counts.end() ? 0 : found->second;
+    };
+    size_t listed_inside = count_in(net.listed_in);
+    size_t unlisted_inside = count_in(unlisted_in);
+    // The driver is on the other side of the pin from the loads.
+    bool driver_inside = network_->isInside(drivers[0], inst);
+    if (!is_output) {
+      if (!driver_inside && listed_inside > 0 && unlisted_inside == 0)
+        net.input_pins.try_emplace(inst, HierPin{hier_pin, inst, listed_inside});
+    }
+    else if (driver_inside && net.listed_loads > listed_inside
+             && unlisted_loads == unlisted_inside)
+      net.output_pins.push_back({hier_pin, inst, net.listed_loads - listed_inside});
+  }
+  std::stable_sort(net.output_pins.begin(), net.output_pins.end(),
+                   [] (const HierPin &pin1, const HierPin &pin2) {
+                     return pin1.load_count > pin2.load_count;
+                   });
 }
 
 } // namespace sta
