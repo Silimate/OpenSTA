@@ -23,7 +23,7 @@
       "verilog_src": "synthesis/tests/counter.v:22.3-28.6",
       "pin": "_1415_/CLK",
       "net": "clk",
-      "edge": "wire",
+      "wire": true,
       "arrival": 0.00e+00,
       "slew": 0.00e+00
     }
@@ -35,7 +35,7 @@
       "verilog_src": "synthesis/tests/counter.v:22.3-28.6",
       "pin": "_1415_/Q",
       "net": "mid",
-      "edge": "cell",
+      "wire": false,
       "arrival": 9.93e-11,
       "capacitance": 5.25e-16,
       "slew": 1.50e-11
@@ -46,7 +46,7 @@
       "verilog_src": "synthesis/tests/counter.v:22.3-28.6",
       "pin": "_1416_[0]/D",
       "net": "mid",
-      "edge": "wire",
+      "wire": true,
       "arrival": 9.93e-11,
       "slew": 1.50e-11
     }
@@ -69,7 +69,7 @@
       "verilog_src": "synthesis/tests/counter.v:22.3-28.6",
       "pin": "_1416_[0]/CLK",
       "net": "clk",
-      "edge": "wire",
+      "wire": true,
       "arrival": 0.00e+00,
       "slew": 0.00e+00
     }
