@@ -1321,6 +1321,12 @@ ReportPath::reportJson(const PathExpanded &expanded,
                             sdc_network_->pathName(net));
     }
 
+    const Edge *prev_edge = path->prevEdge(this);
+    if (prev_edge)
+      result += sta::format("{:>{}}    \"edge\": \"{}\",\n",
+                            "", indent,
+                            prev_edge->isWire() ? "wire" : "cell");
+
     PinSeq pins_above;
     hierPinsAbove(pin, network_, pins_above);
     if (!pins_above.empty()) {
