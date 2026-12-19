@@ -4,3 +4,5 @@ liberty kitchen write_liberty backup: keyed dump matched; backup dump drifted
 liberty nangate45 cells matches: 1
 liberty clock_gate matches: 1
 liberty fidelity write_liberty matches: 1
+liberty clock gate test pin matches: 1
+liberty retention cell matches: 1

@@ -175,7 +175,7 @@ public:
   virtual ObjectId id(const Port *port) const = 0;
   virtual Cell *cell(const Port *port) const = 0;
   virtual LibertyPort *libertyPort(const Port *port) const = 0;
-  virtual PortDirection *direction(const Port *port) const = 0;
+  virtual const PortDirection *direction(const Port *port) const = 0;
   // Bus port functions.
   virtual bool isBus(const Port *port) const = 0;
   virtual bool isBundle(const Port *port) const = 0;
@@ -258,6 +258,9 @@ public:
   // Iterate over the pins on an instance.
   virtual InstancePinIterator *
   pinIterator(const Instance *instance) const = 0;
+  // Iterate over top level port pins and then leaf instance pins.
+  // Not virtual because it is written in terms of the other primitives.
+  PinIterator *pinIterator() const;
   // Iterate over the nets in an instance.
   // This should include nets that are connected to the
   // instance parent thru pins.
@@ -304,7 +307,7 @@ public:
   // Pins on the top level instance have no net of their own; they reach the
   // net through their terminal. Use this instead of net() to follow either.
   [[nodiscard]] Net *connectedNet(const Pin *pin) const;
-  virtual PortDirection *direction(const Pin *pin) const = 0;
+  virtual const PortDirection *direction(const Pin *pin) const = 0;
   virtual bool isLeaf(const Pin *pin) const;
   [[nodiscard]] bool isHierarchical(const Pin *pin) const;
   [[nodiscard]] bool isTopLevelPort(const Pin *pin) const;
@@ -404,9 +407,9 @@ public:
   // Is net1 connected to net2 anywhere in the hierarchy?
   virtual bool isConnected(const Net *net1,
                            const Net *net2) const;
-  virtual Net *highestNetAbove(Net *net) const;
-  virtual const Net *highestConnectedNet(Net *net) const;
-  virtual void connectedNets(Net *net,
+  virtual const Net *highestNetAbove(const Net *net) const;
+  virtual const Net *highestConnectedNet(const Net *net) const;
+  virtual void connectedNets(const Net *net,
                              NetSet *nets) const;
   virtual void connectedNets(const Pin *pin,
                              NetSet *nets) const;
@@ -589,7 +592,7 @@ public:
   virtual Term *makeTerm(Pin *pin,
                          Net *net) = 0;
   virtual void setDirection(Port *port,
-                            PortDirection *dir) = 0;
+                            const PortDirection *dir) = 0;
   // Instance is the network view for cell.
   virtual void setCellNetworkView(Cell *cell,
                                   Instance *inst) = 0;

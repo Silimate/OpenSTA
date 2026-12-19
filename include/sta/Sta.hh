@@ -35,6 +35,7 @@
 #include "LibertyClass.hh"
 #include "NetworkClass.hh"
 #include "ParasiticsClass.hh"
+#include "PinPair.hh"
 #include "PowerClass.hh"
 #include "RiseFallMinMaxDelay.hh"
 #include "Scene.hh"
@@ -74,6 +75,7 @@ class EquivCells;
 class StaSimObserver;
 class LevelizeObserver;
 class GraphLoop;
+class DelayNoise;
 
 using ModeNameMap = std::map<std::string, Mode*, std::less<>>;
 using SceneNameMap = std::map<std::string, Scene*>;
@@ -123,8 +125,6 @@ public:
   virtual int defaultThreadCount() const;
   void setThreadCount(int thread_count);
 
-  // define_corners compatibility.
-  void makeScenes(const StringSeq &scene_names);
   void makeScene(const std::string &name,
                  const std::string &mode_name,
                  const StringSeq &liberty_min_files,
@@ -138,6 +138,11 @@ public:
                       ModeSeq &modes) const;
   Scene *cmdScene() const;
   void setCmdScene(Scene *scene);
+  // Copy scenes from a different sta instance.
+  // The default mode and parasitics are used all scenes.
+  // The resulting scenes have indicies that mirror the argument scenes
+  // so liberty lookups in delay calculation are the same.
+  void makeScenes(const SceneSeq &scenes);
   SceneSeq makeSceneSeq(Scene *scene) const;
 
   Mode *cmdMode() const { return cmd_mode_; }
@@ -145,20 +150,15 @@ public:
   void setCmdMode(std::string_view mode_name);
   Mode *findMode(std::string_view mode_name) const;
   ModeSeq findModes(const std::string &mode_name) const;
+  Mode *makeMode(std::string_view mode_name);
   Sdc *cmdSdc() const;
 
   virtual LibertyLibrary *readLiberty(std::string_view filename,
-                                      Scene *scene,
-                                      const MinMaxAll *min_max,
                                       bool infer_latches);
   // Compiled NLDM-only form of readLiberty
   virtual LibertyLibrary *readLibDb(std::string_view filename);
   void writeLibDb(LibertyLibrary *library,
                   std::string_view filename);
-  // tmp public
-  void readLibertyAfter(LibertyLibrary *liberty,
-                        Scene *scene,
-                        const MinMaxAll *min_max);
   bool readVerilog(std::string_view filename);
   // Network readers call this to notify the Sta to delete any previously
   // linked network.
@@ -677,9 +677,6 @@ public:
                      ExceptionTo *to,
                      std::string_view comment,
                      Sdc *sdc);
-  // Deprecated 10/24/2025
-  bool isGroupPathName(std::string_view group_name,
-                       const Sdc *sdc) __attribute__ ((deprecated));
   bool isPathGroupName(std::string_view group_name,
                        const Sdc *sdc) const;
   StringSeq pathGroupNames(const Sdc *sdc) const;
@@ -915,19 +912,75 @@ public:
                                            const Sdc *sdc) const;
   // Set the delay on a timing arc.
   // Required/arrival times are incrementally updated.
-  void setArcDelay(Edge *edge,
-                   TimingArc *arc,
-                   const Scene *scene,
-                   const MinMaxAll *min_max,
-                   ArcDelay delay);
-  // Set annotated slew on a vertex for delay calculation.
-  void setAnnotatedSlew(Vertex *vertex,
-                        const Scene *scene,
+  void setAnnotatedDelay(Edge *edge,
+                         TimingArc *arc,
+                         const Mode *mode,
+                         const MinMaxAll *min_max,
+                         ArcDelay delay);
+  void unsetAnnotatedDelay(Edge *edge,
+                           TimingArc *arc,
+                           const Mode *mode,
+                           const MinMaxAll *min_max);
+  // Annotate non-check arcs from from_vertex to to_vertex matching to_rf.
+  // Return true if any arc is annotated.
+  bool setAnnotatedDelay(Vertex *from_vertex,
+                         Vertex *to_vertex,
+                         const RiseFallBoth *to_rf,
+                         const Mode *mode,
+                         const MinMaxAll *min_max,
+                         ArcDelay delay);
+  // Remove annotated non-check arcs from from_vertex to to_vertex.
+  // Return true if any arc matches.
+  bool unsetAnnotatedDelay(Vertex *from_vertex,
+                           Vertex *to_vertex,
+                           const RiseFallBoth *to_rf,
+                           const Mode *mode,
+                           const MinMaxAll *min_max);
+  // Annotate non-check arcs between from_pins and to_pins.
+  // cell requires the pins to be on one instance.
+  void setAnnotatedDelay(const PinSeq &from_pins,
+                         const PinSeq &to_pins,
+                         const RiseFallBoth *to_rf,
+                         const Mode *mode,
+                         const MinMaxAll *min_max,
+                         ArcDelay delay,
+                         bool cell,
+                         bool net);
+  // Remove annotated non-check arcs between from_pins and to_pins.
+  void unsetAnnotatedDelay(const PinSeq &from_pins,
+                           const PinSeq &to_pins,
+                           const RiseFallBoth *to_rf,
+                           const Mode *mode,
+                           const MinMaxAll *min_max,
+                           bool cell,
+                           bool net);
+  // Annotate timing check arcs between from_pins and to_pins.
+  void setAssignedCheck(const PinSeq &from_pins,
+                        const RiseFallBoth *from_rf,
+                        const PinSeq &to_pins,
+                        const RiseFallBoth *to_rf,
+                        const TimingRole *role,
+                        const MinMaxAll *min_max,
+                        const std::string &cond,
+                        const Mode *mode,
+                        ArcDelay check);
+  // Remove annotated timing check arcs between from_pins and to_pins.
+  void unsetAssignedCheck(const PinSeq &from_pins,
+                          const RiseFallBoth *from_rf,
+                          const PinSeq &to_pins,
+                          const RiseFallBoth *to_rf,
+                          const TimingRole *role,
+                          const MinMaxAll *min_max,
+                          const std::string &cond,
+                          const Mode *mode);
+  // Set annotated slew on a pin for delay calculation.
+  void setAnnotatedSlew(const Pin *pin,
+                        const Mode *mode,
                         const MinMaxAll *min_max,
                         const RiseFallBoth *rf,
                         float slew);
-  void unsetAnnotatedSlew(Vertex *vertex,
-                          const Scene *scene,
+  void unsetAnnotatedSlew(const Pin *pin,
+                          const Mode *mode,
                           const MinMaxAll *min_max,
                           const RiseFallBoth *rf);
   void writeSdf(std::string_view filename,
@@ -1030,7 +1083,7 @@ public:
                            size_t width,
                            bool left_justify,
                            Unit *unit,
-                           const ReportFieldGetValue &get_value);
+                           ReportFieldGetValue get_value);
   void setReportPathDigits(int digits);
   void setReportPathNoSplit(bool no_split);
   void setReportDedupByWord(bool dedup_by_word);
@@ -1255,6 +1308,7 @@ public:
   // The parasitic memory footprint is much smaller if parasitic
   // networks (dspf) are reduced and deleted after reading each net
   // with reduce_to and delete_after_reduce.
+  // A net that already has a parasitic network is added to unless replace.
   // Return true if successful.
   bool readSpef(std::string_view name,
                 std::string_view filename,
@@ -1264,7 +1318,8 @@ public:
                 bool pin_cap_included,
                 bool keep_coupling_caps,
                 float coupling_cap_factor,
-                bool reduce);
+                bool reduce,
+                bool replace);
   Parasitics *findParasitics(const std::string &name);
   void reportParasiticAnnotation(const std::string &spef_name,
                                  bool report_unannotated);
@@ -1311,6 +1366,15 @@ public:
                            Cell *to_cell);
   virtual void replaceCell(Instance *inst,
                            LibertyCell *to_lib_cell);
+  // Move the SDC constraints on a pin, instance or net being replaced
+  // to the one that replaces it, before the replaced one is deleted.
+  // Instance ports are matched by name.
+  void moveConstraints(const Pin *from,
+                       const Pin *to);
+  void moveConstraints(const Instance *from,
+                       const Instance *to);
+  void moveConstraints(const Net *from,
+                       const Net *to);
   virtual Net *makeNet(const char *name,
                        Instance *parent);
   virtual void deleteNet(Net *net);
@@ -1324,7 +1388,7 @@ public:
   // disconnect_net
   virtual void disconnectPin(Pin *pin);
   virtual void makePortPin(const char *port_name,
-                           PortDirection *dir);
+                           const PortDirection *dir);
   // Notify STA that the network has changed without using the network
   // editing API. For example, reading a netlist without using the
   // builtin network readers.
@@ -1464,11 +1528,75 @@ public:
   void writePathSpice(const Path *path,
                       std::string_view spice_filename,
                       std::string_view subckt_filename,
-                      StringSeq lib_subckt_filenames,
+                      const StringSeq &lib_subckt_filenames,
                       std::string_view model_filename,
                       std::string_view power_name,
                       std::string_view gnd_name,
                       CircuitSim ckt_sim);
+  void writePathGnuplot(const Path *path,
+                        const PinSet &plot_pins,
+                        std::string_view spice_waveform_filename,
+                        std::string_view gnuplot_filename,
+                        std::string_view gnuplot_csv_filename);
+  void writeGateSpice(ArcDcalcArgSeq &gates,
+                      const char *spice_filename,
+                      const char *subckt_filename,
+                      const StringSeq &lib_subckt_filenames,
+                      const char *model_filename,
+                      const char *power_name,
+                      const char *gnd_name,
+                      CircuitSim ckt_sim,
+                      const Scene *scene,
+                      const MinMax *min_max);
+  void writeGateGnuplot(ArcDcalcArgSeq &gates,
+                        const PinSet &plot_pins,
+                        std::string_view spice_waveform_filename,
+                        std::string_view gnuplot_filename,
+                        std::string_view gnuplot_csv_filename,
+                        const Scene *scene,
+                        const MinMax *min_max);
+
+  void annotateNoiseDelays(float min_coupling_sum_ratio,
+                           float min_coupling_ratio,
+                           const SceneSeq &scenes,
+                           const MinMaxAll *min_max);
+  void reportNoiseDelays(size_t max_count,
+                         const RiseFallBoth *drvr_rf,
+                         float min_coupling_sum_ratio,
+                         float min_coupling_ratio,
+                         const Scene *scene,
+                         const MinMaxAll *min_max,
+                         int digits);
+  void reportNoiseDelays(const Net *net,
+                         const RiseFallBoth *drvr_rf,
+                         float min_coupling_ratio,
+                         const Scene *scene,
+                         const MinMaxAll *min_max,
+                         int digits);
+  void reportNoiseDelays(ArcDcalcArgSeq gates,
+                         const Scene *scene,
+                         const MinMax *min_max,
+                         int digits);
+  void reportVictimNets(float min_coupling_ratio,
+                        const Scene *scene,
+                        const MinMax *min_max);
+  void reportAggressors(const Net *victim,
+                        float min_coupling_ratio,
+                        const Scene *scene,
+                        const MinMax *min_max);
+  void writeNoiseDelayCase(const Net *net,
+                           const RiseFall *drvr_rf,
+                           std::string_view file_basename,
+                           float min_coupling_sum_ratio,
+                           float min_coupling_ratio,
+                           bool no_timestamp,
+                           const Scene *scene,
+                           const MinMax *min_max);
+  ArcDcalcArgSeq makeDcalcArgs(const Net *net,
+                               const RiseFall *drvr_rf,
+                               float min_coupling_ratio,
+                               const Scene *scene,
+                               const MinMax *min_max);
 
   ////////////////////////////////////////////////////////////////
   // TCL Variables
@@ -1563,6 +1691,8 @@ public:
   ////////////////////////////////////////////////////////////////
 
 protected:
+  void constraintsMoved();
+  void deletePinConstraintsBefore(const Pin *pin);
   // Default constructors that are called by makeComponents in the Sta
   // constructor.  These can be redefined by a derived class to
   // specialize the sta components.
@@ -1590,12 +1720,11 @@ protected:
   virtual void makeReportPath();
   virtual void makePower();
   virtual void makeClkSkews();
+  virtual void makeDelayNoise();
   virtual void makeObservers();
   NetworkEdit *networkCmdEdit();
 
   LibertyLibrary *readLibertyFile(std::string_view filename,
-                                  Scene *scene,
-                                  const MinMaxAll *min_max,
                                   bool infer_latches);
   void delayCalcPreamble();
   void delaysInvalidFrom(const Port *port);
@@ -1703,8 +1832,9 @@ protected:
   Scene *makeScene(const std::string &name,
                    Mode *mode,
                    Parasitics *parasitics);
-  void deleteScenes();
+  void noiseDelayPreamble();
   void checkLibrarayPocv();
+  bool libraryHasCcsModels() const;
 
   Scene *cmd_scene_{nullptr};
   Mode *cmd_mode_{nullptr};

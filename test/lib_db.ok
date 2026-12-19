@@ -1,2 +1,4 @@
 lib_db liberty only matches: 1
 lib_db sta after linked write matches: 1
+lib_db clock gate test pin matches: 1
+lib_db cell attributes matches: 1

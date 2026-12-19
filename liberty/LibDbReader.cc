@@ -56,7 +56,7 @@
 
 namespace sta {
 
-static PortDirection *
+static const PortDirection *
 directionFromCode(uint8_t code)
 {
   // Inverse of directionCode() in the writer.
@@ -390,7 +390,7 @@ LibLoader::readPortAttrs(LibertyCell *cell)
   // Same order as writePortAttrs; skip set* when exists flag is false.
   LibertyPort *port = cell->findLibertyPort(r_.str());
 
-  PortDirection *dir = directionFromCode(r_.u8());
+  const PortDirection *dir = directionFromCode(r_.u8());
   if (port)
     port->setDirection(dir);
 
@@ -442,6 +442,7 @@ LibLoader::readPortAttrs(LibertyCell *cell)
   bool cg_clk = r_.boolean();
   bool cg_enable = r_.boolean();
   bool cg_out = r_.boolean();
+  bool cg_test = r_.boolean();
   bool pll_feedback = r_.boolean();
   bool iso_data = r_.boolean();
   bool iso_enable = r_.boolean();
@@ -458,6 +459,7 @@ LibLoader::readPortAttrs(LibertyCell *cell)
     port->setIsClockGateClock(cg_clk);
     port->setIsClockGateEnable(cg_enable);
     port->setIsClockGateOut(cg_out);
+    port->setIsClockGateTest(cg_test);
     port->setIsPllFeedback(pll_feedback);
     port->setIsolationCellData(iso_data);
     port->setIsolationCellEnable(iso_enable);
@@ -527,6 +529,7 @@ LibLoader::readCellBody(LibertyCell *cell)
   cell->setInterfaceTiming(r_.boolean());
   cell->setFootprint(r_.str());
   cell->setUserFunctionClass(r_.str());
+  cell->setRetentionCell(r_.str());
   cell->setOcvArcDepth(r_.f32());
   cell->setHasInferedRegTimingArcs(r_.boolean());
   cell->setClockGateType(static_cast<ClockGateType>(r_.u8()));
@@ -618,7 +621,7 @@ LibLoader::readCellBody(LibertyCell *cell)
     FloatSeq shift_values = r_.floats();
     FloatSeq *shifts = shift_values.empty() ? nullptr : new FloatSeq(shift_values);
     // makeGeneratedClock copies edges/shifts.
-    cell->makeGeneratedClock(gc_name.c_str(), clock_pin.c_str(), master_pin.c_str(),
+    cell->makeLibertyGenClk(gc_name.c_str(), clock_pin.c_str(), master_pin.c_str(),
                              divided_by, multiplied_by, duty_cycle, invert,
                              edges, shifts);
     delete edges;

@@ -41,6 +41,7 @@
 #include "Sta.hh"
 #include "StaConfig.hh"
 #include "liberty/LibertyParser.hh"
+#include "search/ClkInfo.hh"  // vertex_arrival_no_update
 
 using namespace sta;
 
@@ -226,6 +227,16 @@ vertex_worst_arrival_path(Vertex *vertex,
   return sta->vertexWorstArrivalPath(vertex, min_max);
 }
 
+// compatibility with incr branch
+Path *
+arrival_worst_path(Vertex *vertex,
+                   const MinMax *min_max)
+{
+  Sta *sta = Sta::sta();
+  sta->ensureLibLinked();
+  return sta->vertexWorstArrivalPath(vertex, min_max);
+}
+
 Path *
 vertex_worst_arrival_path_rf(Vertex *vertex,
                              const RiseFall *rf,
@@ -253,7 +264,7 @@ endpoint_slack(const Pin *pin,
   Sta *sta = Sta::sta();
   sta->ensureLibLinked();
   if (!path_group_name.empty()
-      && !sta->isGroupPathName(path_group_name, sta->cmdSdc()))  {
+      && !sta->isPathGroupName(path_group_name, sta->cmdSdc()))  {
     sta->report()->error(1590, "{} is not a known path group name.",
                          path_group_name);
     return INF;
@@ -373,7 +384,7 @@ find_path_ends(ExceptionFrom *from,
                ExceptionThruSeq *thrus,
                ExceptionTo *to,
                bool unconstrained,
-               SceneSeq scenes,
+               const SceneSeq scenes,
                const MinMaxAll *delay_min_max,
                int group_path_count,
                int endpoint_path_count,
@@ -457,13 +468,13 @@ make_report_path_attr_field(std::string attr_name,
                            });
 }
 
-const char *
-find_report_path_field_abrev(const char *name)
+const std::string
+find_report_path_field_abrev(const char *field_name)
 {
   Sta *sta = Sta::sta();
-  ReportField *field = sta->findReportPathFieldAbrev(name);
+  ReportField *field = sta->findReportPathFieldAbrev(field_name);
   if (field)
-    return field->name().c_str();
+    return field->name();
   else
     return "";
 }
@@ -699,7 +710,7 @@ max_fanout_violation_count()
 }
 
 float
-max_fanout_min_slack()
+max_fanout_check_slack()
 {
   Sta *sta = Sta::sta();
   const Pin *pin;
@@ -709,15 +720,8 @@ max_fanout_min_slack()
   return slack;;
 }
 
-// Deprecated 11/16/2025
 float
-max_fanout_check_slack()
-{
-  return max_fanout_min_slack();
-}
-
-float
-max_fanout_min_slack_limit()
+max_fanout_check_limit()
 {
   Sta *sta = Sta::sta();
   const Pin *pin;
@@ -725,13 +729,6 @@ max_fanout_min_slack_limit()
   const Mode *mode;
   sta->maxFanoutMinSlackPin(sta->modes(), pin, fanout, limit, slack, mode);
   return limit;;
-}
-
-// Deprecated 11/16/2025
-float
-max_fanout_check_limit()
-{
-  return max_fanout_min_slack_limit();
 }
 
 ////////////////////////////////////////////////////////////////
@@ -807,13 +804,6 @@ define_scene_cmd(const char *name,
   sta->makeScene(name, mode_name,
                  liberty_min_files, liberty_max_files,
                  spef_min_file, spef_max_file);
-}
-
-void
-define_scenes_cmd(StringSeq scene_names)
-{
-  Sta *sta = Sta::sta();
-  sta->makeScenes(scene_names);
 }
 
 Scene *
@@ -1352,6 +1342,80 @@ void
 set_sdc_name_folding(bool enable)
 {
   Sta::sta()->setSdcNameFolding(enable);
+}
+
+////////////////////////////////////////////////////////////////
+// Temporary while ORD requires level based updates.
+// These mirror resizer calls.
+////////////////////////////////////////////////////////////////
+
+void
+find_delays_to_level(size_t level)
+{
+  Sta::sta()->findDelays(level);
+}
+
+void
+find_arrivals_to_level(size_t level)
+{
+  Sta::sta()->search()->findArrivals(level);
+}
+
+void
+find_requireds_to_level(size_t level)
+{
+  Sta::sta()->search()->findRequireds(level);
+}
+
+float
+vertex_arrival_no_update(Vertex *vertex)
+{
+  Sta *sta = Sta::sta();
+  sta->searchPreamble();
+  const Scene *scene = sta->cmdScene();
+  const RiseFallBoth *rf = RiseFallBoth::rise();
+  const MinMax *min_max = MinMax::max();
+
+  Arrival arrival = min_max->initValue();
+  VertexPathIterator path_iter(vertex, sta);
+  while (path_iter.hasNext()) {
+    Path *path = path_iter.next();
+    const Arrival &path_arrival = path->arrival();
+    const ClkInfo *clk_info = path->clkInfo(sta);
+    if (!clk_info->isGenClkSrcPath()
+        && (rf == RiseFallBoth::riseFall()
+            || path->transition(sta)->asRiseFallBoth() == rf)
+        && path->minMax(sta) == min_max
+        && path->scene(sta) == scene
+        && delayGreater(path->arrival(), arrival, min_max, sta))
+      arrival = path_arrival;
+  }
+  return delayAsFloat(arrival, min_max, sta);
+}
+
+float
+vertex_required_no_update(Vertex *vertex)
+{
+  Sta *sta = Sta::sta();
+  sta->searchPreamble();
+  const Scene *scene = sta->cmdScene();
+  const RiseFallBoth *rf = RiseFallBoth::rise();
+  const MinMax *min_max = MinMax::max();
+  const MinMax *req_min_max = min_max->opposite();
+
+  Required required = req_min_max->initValue();
+  VertexPathIterator path_iter(vertex, sta);
+  while (path_iter.hasNext()) {
+    const Path *path = path_iter.next();
+    const Required path_required = path->required();
+    if ((rf == RiseFallBoth::riseFall()
+         || path->transition(sta)->asRiseFallBoth() == rf)
+        && path->minMax(sta) == min_max
+        && path->scene(sta) == scene
+        && delayGreater(path_required, required, req_min_max, sta))
+      required = path_required;
+  }
+  return delayAsFloat(required, min_max, sta);
 }
 
 %} // inline

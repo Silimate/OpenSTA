@@ -101,7 +101,7 @@ public:
   PropertyValue(std::string value);
   PropertyValue(float value,
                 const Unit *unit);
-  PropertyValue(bool value);
+  explicit PropertyValue(bool value);
   PropertyValue(const Library *value);
   PropertyValue(const Cell *value);
   PropertyValue(const Port *value);

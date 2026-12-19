@@ -596,7 +596,7 @@ void
 DbLibertyWriter::writePortAttrs(const LibertyPort *port)
 {
   DbPortRec rec;
-  PortDirection *dir = port->direction();
+  const PortDirection *dir = port->direction();
   rec.direction = writer_.strings()->intern(dir ? dir->name() : "");
   rec.pwr_gnd_type = static_cast<uint8_t>(port->pwrGndType());
   rec.voltage_name = writer_.strings()->intern(port->voltageName());
@@ -612,6 +612,7 @@ DbLibertyWriter::writePortAttrs(const LibertyPort *port)
   rec.is_latch_output = port->isLatchOutput();
   rec.is_clk_gate_clk = port->isClockGateClock();
   rec.is_clk_gate_enable = port->isClockGateEnable();
+  rec.is_clk_gate_test = port->isClockGateTest();
   rec.is_clk_gate_out = port->isClockGateOut();
   rec.is_pll_feedback = port->isPllFeedback();
   rec.is_switch = port->isSwitch();
@@ -736,6 +737,7 @@ DbLibertyWriter::writeCell(LibertyCell *cell)
   rec.ocv_arc_depth = cell->ocvArcDepth();
   rec.footprint = writer_.strings()->intern(cell->footprint());
   rec.user_function_class = writer_.strings()->intern(cell->userFunctionClass());
+  rec.retention_cell = writer_.strings()->intern(cell->retentionCell());
   cell->leakagePower(rec.leakage_power, rec.leakage_power_exists);
   visit(writer_, rec);
 

@@ -4,6 +4,9 @@ create_clock	stored	DbSdcKind::clock	stadb/DbSdc.cc
 create_generated_clock	stored	DbSdcKind::generated_clock	stadb/DbSdc.cc
 create_voltage_area	dropped	ignored_by_opensta	-
 group_path	stored	DbSdcKind::group_path	stadb/DbSdc.cc
+set_assigned_check	stored	DbSdcKind::annotated_delay	stadb/DbSdc.cc
+set_assigned_delay	stored	DbSdcKind::annotated_delay	stadb/DbSdc.cc
+set_assigned_transition	stored	DbSdcKind::annotated_slew	stadb/DbSdc.cc
 set_case_analysis	stored	DbSdcKind::case_value	stadb/DbSdc.cc
 set_clock_gating_check	stored	DbSdcKind::clock_gating_check	stadb/DbSdc.cc
 set_clock_groups	stored	DbSdcKind::clock_groups	stadb/DbSdc.cc

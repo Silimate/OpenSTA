@@ -67,12 +67,27 @@ Parasitics::report(const Parasitic *parasitic) const
     for (ParasiticCapacitor *cap : capacitors(parasitic)) {
       ParasiticNode *node1 = this->node1(cap);
       ParasiticNode *node2 = this->node2(cap);
-      report_->report("{} {}{} {}{} {}", id(cap), name(node1),
-                      isExternal(node1) ? " (ext)" : "", name(node2),
-                      isExternal(node2) ? " (ext)" : "",
+      report_->report("{} {}{} {}{} {}",
+                      id(cap),
+                      node1 ? name(node1) : "??",
+                      node1 && isExternal(node1) ? " (ext)" : "",
+                      node2 ? name(node2) : "??",
+                      node2 && isExternal(node2) ? " (ext)" : "",
                       cap_unit->asString(value(cap)));
     }
   }
+}
+
+void
+Parasitics::ensureParasitics()
+{
+  PinIterator *pin_iter = network_->pinIterator();
+  while (pin_iter->hasNext()) {
+    const Pin *pin = pin_iter->next();
+    if (network_->isDriver(pin))
+      ensureParasitics(pin);
+  }
+  delete pin_iter;
 }
 
 const Net *
@@ -83,13 +98,6 @@ Parasitics::findParasiticNet(const Pin *pin) const
   if (net == nullptr)
     return network_->connectedNet(pin);
   return network_->highestConnectedNet(net);
-}
-
-ParasiticNode *
-Parasitics::findNode(const Parasitic *parasitic,
-                     const Pin *pin) const
-{
-  return findParasiticNode(parasitic, pin);
 }
 
 PinSet
@@ -329,6 +337,7 @@ Parasitics::makeWireloadNetworkBalanced(Parasitic *parasitic,
       incrCap(load_node1, fanout_cap);
     }
   }
+  delete load_iter;
 }
 
 void

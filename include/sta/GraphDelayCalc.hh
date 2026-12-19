@@ -25,6 +25,7 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <map>
 #include <mutex>
 #include <vector>
@@ -46,6 +47,7 @@ class SearchPred;
 
 using MultiDrvrNetMap = std::map<const Vertex*, MultiDrvrNet*>;
 using DrvrLoadSlews = std::vector<SlewSeq>;
+using RiseFallExists = std::array<bool, RiseFall::index_count>;
 
 // This class traverses the graph calling the arc delay calculator and
 // annotating delays on graph edges.
@@ -129,17 +131,17 @@ public:
   //  Liberty port min_period attribute.
   void minPeriod(const Pin *pin,
                  const Scene *scene,
-		 // Return values.
-		 float &min_period,
-		 bool &exists);
+                 // Return values.
+                 float &min_period,
+                 bool &exists);
 
   Slew edgeFromSlew(const Vertex *from_vertex,
-		    const RiseFall *from_rf,
-		    const Edge *edge,
+                    const RiseFall *from_rf,
+                    const Edge *edge,
                     const Scene *scene,
                     const MinMax *min_max);
   Slew edgeFromSlew(const Vertex *from_vertex,
-		    const RiseFall *from_rf,
+                    const RiseFall *from_rf,
                     const TimingRole *role,
                     const Scene *scene,
                     const MinMax *min_max);
@@ -149,66 +151,68 @@ protected:
   void seedInvalidDelays();
   void initSlew(Vertex *vertex);
   void seedRootSlew(Vertex *vertex,
-		    ArcDelayCalc *arc_delay_calc);
+                    ArcDelayCalc *arc_delay_calc);
   void seedRootSlews();
   void seedDrvrSlew(Vertex *vertex,
-		    ArcDelayCalc *arc_delay_calc);
+                    ArcDelayCalc *arc_delay_calc);
   void seedNoDrvrSlew(Vertex *drvr_vertex,
-		      const Pin *drvr_pin,
-		      const RiseFall *rf,
+                      const Pin *drvr_pin,
+                      const RiseFall *rf,
                       const Scene *scene,
                       const MinMax *min_max,
-		      ArcDelayCalc *arc_delay_calc);
+                      ArcDelayCalc *arc_delay_calc);
   void seedNoDrvrCellSlew(Vertex *drvr_vertex,
-			  const Pin *drvr_pin,
-			  const RiseFall *rf,
-			  const InputDrive *drive,
+                          const Pin *drvr_pin,
+                          const RiseFall *rf,
+                          const InputDrive *drive,
                           const Scene *scene,
                           const MinMax *min_max,
-			  ArcDelayCalc *arc_delay_calc);
+                          ArcDelayCalc *arc_delay_calc);
   void seedLoadSlew(Vertex *vertex);
   void setInputPortWireDelays(Vertex *vertex);
   void findInputDriverDelay(const LibertyCell *drvr_cell,
-			    const Pin *drvr_pin,
-			    Vertex *drvr_vertex,
-			    const RiseFall *rf,
-			    const LibertyPort *from_port,
+                            const Pin *drvr_pin,
+                            Vertex *drvr_vertex,
+                            const RiseFall *rf,
+                            const LibertyPort *from_port,
                             const DriveCellSlews *from_slews,
-			    const LibertyPort *to_port,
+                            const LibertyPort *to_port,
                             const Scene *scene,
                             const MinMax *min_max,
                             ArcDelayCalc *arc_delay_calc);
   LibertyPort *driveCellDefaultFromPort(const LibertyCell *cell,
-					const LibertyPort *to_port);
+                                        const LibertyPort *to_port);
   int findPortIndex(const LibertyCell *cell,
-		    const LibertyPort *port);
+                    const LibertyPort *port);
   void findInputArcDelay(const Pin *drvr_pin,
-			 Vertex *drvr_vertex,
-			 const TimingArc *arc,
-			 float from_slew,
+                         Vertex *drvr_vertex,
+                         const TimingArc *arc,
+                         float from_slew,
                          const Scene *scene,
                          const MinMax *min_max,
                          ArcDelayCalc *arc_delay_calc);
   void findDriverDelays(Vertex *drvr_vertex,
-			ArcDelayCalc *arc_delay_calc,
+                        ArcDelayCalc *arc_delay_calc,
                         LoadPinIndexMap &load_pin_index_map);
   MultiDrvrNet *multiDrvrNet(const Vertex *drvr_vertex) const;
   MultiDrvrNet *findMultiDrvrNet(Vertex *drvr_vertex);
   MultiDrvrNet *makeMultiDrvrNet(Vertex *drvr_vertex);
   bool hasMultiDrvrs(Vertex *drvr_vertex);
   Vertex *firstLoad(Vertex *drvr_vertex);
-  bool findDriverDelays1(Vertex *drvr_vertex,
-			 MultiDrvrNet *multi_drvr,
-			 ArcDelayCalc *arc_delay_calc,
-                         LoadPinIndexMap &load_pin_index_map);
+  void findDriverDelays1(Vertex *drvr_vertex,
+                         MultiDrvrNet *multi_drvr,
+                         ArcDelayCalc *arc_delay_calc,
+                         const LoadPinIndexMap &load_pin_index_map,
+                         RiseFallExists &load_slew_set);
   void initLoadSlews(Vertex *drvr_vertex);
   bool findDriverEdgeDelays(Vertex *drvr_vertex,
                             const MultiDrvrNet *multi_drvr,
                             Edge *edge,
                             ArcDelayCalc *arc_delay_calc,
-                            LoadPinIndexMap &load_pin_index_map,
-                            // Return value.
-                            std::array<bool, RiseFall::index_count> &delay_exists);
+                            const LoadPinIndexMap &load_pin_index_map,
+                            // Return values.
+                            RiseFallExists &drvr_slew_set,
+                            RiseFallExists &load_slew_set);
   bool findDriverArcDelays(Vertex *drvr_vertex,
                            const MultiDrvrNet *multi_drvr,
                            Edge *edge,
@@ -216,14 +220,14 @@ protected:
                            const Scene *scene,
                            const MinMax *min_max,
                            ArcDelayCalc *arc_delay_calc,
-                           LoadPinIndexMap &load_pin_index_map);
-  ArcDcalcArgSeq makeArcDcalcArgs(Vertex *drvr_vertex,
-                                  const MultiDrvrNet *multi_drvr,
-                                  Edge *edge,
-                                  const TimingArc *arc,
-                                  const Scene *scene,
-                                  const MinMax *min_max,
-                                  ArcDelayCalc *arc_delay_calc);
+                           const LoadPinIndexMap &load_pin_index_map);
+  ArcDcalcArgSeq makeDcalcArgs(Vertex *drvr_vertex,
+                               const MultiDrvrNet *multi_drvr,
+                               Edge *edge,
+                               const TimingArc *arc,
+                               const Scene *scene,
+                               const MinMax *min_max,
+                               ArcDelayCalc *arc_delay_calc);
   void findParallelEdge(Vertex *vertex,
                         const TimingArc *drvr_arc,
                         // Return values.
@@ -231,19 +235,21 @@ protected:
                         const TimingArc *&arc);
   void initWireDelays(Vertex *drvr_vertex);
   void initRootSlews(Vertex *vertex);
-  void zeroSlewAndWireDelays(Vertex *drvr_vertex,
-                             const RiseFall *rf);
+  void zeroDrvrSlew(Vertex *drvr_vertex,
+                    const RiseFall *rf);
+  void zeroUnsetLoadSlews(const LoadPinIndexMap &load_pin_index_map,
+                          RiseFallExists &load_slew_set);
   void findVertexDelay(Vertex *vertex,
-		       ArcDelayCalc *arc_delay_calc);
-  DrvrLoadSlews loadSlews(LoadPinIndexMap &load_pin_index_map);
+                       ArcDelayCalc *arc_delay_calc);
+  DrvrLoadSlews loadSlews(const LoadPinIndexMap &load_pin_index_map);
   void enqueueCheckEdges(Vertex *vertex);
   bool loadSlewChanged(Vertex *load_vertex,
                        DrvrLoadSlews &load_slews_prev,
-                       LoadPinIndexMap &load_pin_index_map);
+                       const LoadPinIndexMap &load_pin_index_map);
   bool annotateDelaysSlews(Edge *edge,
                            const TimingArc *arc,
                            ArcDcalcResult &dcalc_result,
-                           LoadPinIndexMap &load_pin_index_map,
+                           const LoadPinIndexMap &load_pin_index_map,
                            const Scene *scene,
                            const MinMax *min_max);
 
@@ -253,10 +259,26 @@ protected:
                          const Slew &gate_slew,
                          const Scene *scene,
                          const MinMax *min_max);
+  // Write slew, using an Sdc annotated slew when one is recorded.
+  void annotateVertexSlew(Vertex *vertex,
+                          const RiseFall *rf,
+                          const Scene *scene,
+                          const MinMax *min_max,
+                          const Slew &slew);
+  bool annotatedSlew(const Vertex *vertex,
+                     const RiseFall *rf,
+                     const Scene *scene,
+                     const MinMax *min_max,
+                     Slew &slew) const;
+  bool annotatedArcDelay(const Edge *edge,
+                         const TimingArc *arc,
+                         const Scene *scene,
+                         const MinMax *min_max,
+                         ArcDelay &delay) const;
   void annotateLoadDelays(Vertex *drvr_vertex,
                           const RiseFall *drvr_rf,
                           ArcDcalcResult &dcalc_result,
-                          LoadPinIndexMap &load_pin_index_map,
+                          const LoadPinIndexMap &load_pin_index_map,
                           const ArcDelay &extra_delay,
                           bool merge,
                           const Scene *scene,
@@ -268,14 +290,14 @@ protected:
                              const Slew &load_slew,
                              bool merge,
                              const RiseFall *drvr_rf,
-                             const MinMax *min_max,
-                             DcalcAPIndex ap_index);
+                             const Scene *scene,
+                             const MinMax *min_max);
   void findLatchEdgeDelays(Edge *edge);
   void findCheckEdgeDelays(Edge *edge,
-			   ArcDelayCalc *arc_delay_calc);
+                           ArcDelayCalc *arc_delay_calc);
   void deleteMultiDrvrNets();
   Slew checkEdgeClkSlew(const Vertex *from_vertex,
-			const RiseFall *from_rf,
+                        const RiseFall *from_rf,
                         const Scene *scene,
                         const MinMax *min_max);
   float loadCap(const Pin *drvr_pin,
@@ -319,6 +341,8 @@ protected:
   SearchPred *search_pred_;
   SearchPred *search_non_latch_pred_;
   BfsFwdIterator *iter_;
+  std::atomic<unsigned> dcalc_edge_count_{0};
+  unsigned dcalc_check_count_;
   MultiDrvrNetMap multi_drvr_net_map_;
   std::mutex multi_drvr_lock_;
   // Percentage (0.0:1.0) change in delay that causes downstream
@@ -339,6 +363,8 @@ public:
   virtual void delayChangedFrom(Vertex *vertex) = 0;
   virtual void delayChangedTo(Vertex *vertex) = 0;
   virtual void checkDelayChangedTo(Vertex *vertex) = 0;
+  // Called after delays or slews are recalculated.
+  virtual void delaysChanged() = 0;
 };
 
 // Nets with multiple drivers (tristate, bidirect or output).
@@ -348,24 +374,26 @@ class MultiDrvrNet
 public:
   VertexSeq &drvrs() { return drvrs_; }
   const VertexSeq &drvrs() const { return drvrs_; }
+  Vertex *dcalcDrvr() const { return dcalc_drvr_; }
+  void setDcalcDrvr(Vertex *drvr);
   bool parallelGates(const Network *network) const;
   void netCaps(const RiseFall *rf,
                const Scene *scene,
                const MinMax *min_max,
-	       // Return values.
-	       float &pin_cap,
-	       float &wire_cap,
-	       float &fanout,
-	       bool &has_net_load) const;
+               // Return values.
+               float &pin_cap,
+               float &wire_cap,
+               float &fanout,
+               bool &has_net_load) const;
   void findCaps(const StaState *sta);
-  bool loadSlewsInited() const { return load_slews_inited_; }
-  void setLoadSlewsInited(bool inited);
 
 private:
   VertexSeq drvrs_;
+  // Driver that triggers delay calculation for all the drivers on the net.
+  Vertex *dcalc_drvr_{nullptr};
   // [drvr_rf->index][dcalc_ap->index]
   std::vector<NetCaps> net_caps_;
-  bool load_slews_inited_{false};
+
 };
 
 } // namespace sta

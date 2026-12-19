@@ -1,3 +1,4 @@
+Warning 2403: propagated activity limited to 1/slew on some pins, e.g. I3/Y.
 [
 {
   "name": "I1",
@@ -12,7 +13,7 @@
   "internal": 4.03e-06,
   "switching": 6.12e-05,
   "leakage": 1.02e-10,
-  "total": 6.53e-05
+  "total": 6.52e-05
 }
 ,
 {

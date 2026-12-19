@@ -59,13 +59,15 @@ Total                  3.48e-06   6.72e-08   3.12e-07   3.86e-06 100.0%
     -exclude_libs {`patterns`: Report power for each leaf instance whose Liberty library name matches none of patterns.}
     -highest_power_instances {`count`: Report the power for the count highest power instances.}
     -format {`text`: Print a text table (the default). `json`: Print JSON.}
+    -scene default
+    -digits default
   }
 
 proc_redirect report_power {
   global sta_report_default_digits
 
   parse_key_args "report_power" args \
-    keys {-instances -exclude_libs -highest_power_instances -corner -scene -format -digits}\
+    keys {-instances -exclude_libs -highest_power_instances -scene -format -digits}\
     flags {}
 
   check_argc_eq0 "report_power" $args
@@ -550,35 +552,9 @@ proc unset_power_activity { args } {
 
 ################################################################
 
-# Deprecated 9/2024
-define_cmd_args "read_power_activities" { [-scope scope] -vcd filename } \
-  -help {The `read_power_activities` command is deprecated. Use `read_vcd` instead.} \
-  -arg_help {
-    -scope {The VCD scope of the current design. Typically the test bench name and design under test instance name. Scope levels are separated with '/'.}
-    -vcd {VCD file to read. Use `read_vcd` instead.}
-    filename {The name of the VCD file to read.}
-  }
-
-proc read_power_activities { args } {
-  parse_key_args "read_power_activities" args \
-    keys {-scope} flags {-vcd}
-
-  check_argc_eq1 "set_power_activity" $args
-  set filename [file nativename [lindex $args 0]]
-  set scope ""
-  if { [info exists keys(-scope)] } {
-    set scope $keys(-scope)
-  }
-  sta_warn 305 "read_power_activities is deprecated. Use read_vcd."
-  read_vcd_file $filename $scope [cmd_mode_name] \
-    $sta::vcd_null_time $sta::vcd_null_time
-}
-
-################################################################
-
 define_cmd_args "read_vcd" \
   {[-scope scope] [-mode mode_name] [-begin_time begin_time] [-end_time end_time] filename} \
-  -help {The `read_vcd` command reads a VCD (Value Change Dump) file from a Verilog simulation and extracts pin activities and duty cycles for use in power estimation. Files compressed with gzip are supported. Annotated activities are propagated to the fanout of the annotated pins.} \
+  -help {The `read_vcd` command reads a VCD (Value Change Dump) file from a Verilog simulation and extracts activities and duty cycles for use in power estimation. A VCD name that matches a net annotates the pins connected to the net. A pin named by its own VCD variable keeps that variable's activity. Files compressed with gzip are supported. Annotated activities are propagated to the fanout of the annotated pins.} \
   -arg_help {
     -scope {The VCD scope of the current design to extract simulation data. Typically the test bench name and design under test instance name. Scope levels are separated with '/'.}
     -mode {Mode to annotate activities.}
@@ -588,21 +564,23 @@ define_cmd_args "read_vcd" \
   }
 
 proc read_vcd { args } {
+  variable vcd_null_time
+
   parse_key_args "read_vcd" args \
     keys {-scope -mode -begin_time -end_time} flags {}
 
   check_argc_eq1 "read_vcd" $args
-  set filename [file nativename [lindex $args 0]]
+  set filename [file_tilde_expand [lindex $args 0]]
   set scope ""
   if { [info exists keys(-scope)] } {
     set scope $keys(-scope)
   }
   set mode [parse_mode keys]
-  set begin_time $sta::vcd_null_time
+  set begin_time $vcd_null_time
   if { [info exists keys(-begin_time)] } {
     set begin_time $keys(-begin_time)
   }
-  set end_time $sta::vcd_null_time
+  set end_time $vcd_null_time
   if { [info exists keys(-end_time)] } {
     set end_time $keys(-end_time)
   }
@@ -611,7 +589,7 @@ proc read_vcd { args } {
 ################################################################
 
 define_cmd_args "read_saif" { [-scope scope] filename } \
-  -help {The `read_saif` command reads a SAIF (Switching Activity Interchange Format) file from a Verilog simulation and extracts pin activities and duty cycles for use in power estimation. Files compressed with gzip are supported. Annotated activities are propagated to the fanout of the annotated pins.} \
+  -help {The `read_saif` command reads a SAIF (Switching Activity Interchange Format) file from a Verilog simulation and extracts activities and duty cycles for use in power estimation. A SAIF name that matches a net annotates the pins connected to the net. A name that matches a pin but not a net annotates that pin. Files compressed with gzip are supported. Annotated activities are propagated to the fanout of the annotated pins.} \
   -arg_help {
     -scope {The SAIF scope of the current design to extract simulation data. Typically the test bench name and design under test instance name. Scope levels are separated with '/'.}
     filename {The name of the SAIF file to read.}
@@ -620,7 +598,7 @@ define_cmd_args "read_saif" { [-scope scope] filename } \
 proc read_saif { args } {
   parse_key_args "read_saif" args keys {-scope} flags {}
   check_argc_eq1 "read_saif" $args
-  set filename [file nativename [lindex $args 0]]
+  set filename [file_tilde_expand [lindex $args 0]]
   set scope ""
   if { [info exists keys(-scope)] } {
     set scope $keys(-scope)

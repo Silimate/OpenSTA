@@ -81,6 +81,8 @@ public:
   // Clear network/graph-dependent state.
   // Preserve set_power_activity annotations.
   void clearNonSdc();
+  // Remove the activities of a pin that is about to be deleted.
+  void deletePinBefore(const Pin *pin);
   void activitiesInvalid();
   void reportDesign(const Scene *scene,
                     int digits);
@@ -128,6 +130,8 @@ public:
 		       float duty,
 		       PwrActivityOrigin origin);
   void unsetUserActivity(const Pin *pin);
+  bool hasUserActivity(const Pin *pin);
+  PwrActivity &userActivity(const Pin *pin);
   void reportActivityAnnotation(bool report_unannotated,
                                 bool report_annotated);
   float clockMinPeriod(const Sdc *sdc);
@@ -146,8 +150,6 @@ protected:
                         const Instance *inst = nullptr);
   bool annotatedLeaf(const Instance *inst);
   void findInstActivities(const Instance *inst);
-  bool hasUserActivity(const Pin *pin);
-  PwrActivity &userActivity(const Pin *pin);
   void setSeqActivity(const Instance *reg,
 		      LibertyPort *output,
 		      PwrActivity &activity);
@@ -207,7 +209,9 @@ protected:
   float getSlew(Vertex *vertex,
                 const RiseFall *rf,
                 const Scene *scene);
-  float getMinRfSlew(const Pin *pin);
+  // Average rise/fall slew of pin in the current scene (getSlew). Ideal
+  // clocks use their ideal slew, not the unbuffered graph slew.
+  float getAvgRfSlew(const Pin *pin);
   const Clock *findInstClk(const Instance *inst);
   const Clock *findClk(const Pin *to_pin);
   float clockDuty(const Clock *clk);
@@ -248,17 +252,32 @@ protected:
 			   const Instance *inst,
 			   const LibertyPort *cofactor_port,
 			   bool cofactor_positive);
-  LibertyPort *findExprOutPort(FuncExpr *expr);
   float findInputDuty(const Instance *inst,
 		      FuncExpr *func,
 		      const InternalPower *pwr);
   float evalDiffDuty(FuncExpr *expr,
                      LibertyPort *from_port,
+                     FuncExpr *when,
                      const Instance *inst);
+  bool evalBddChangeDensity(DdNode *bdd,
+                            const Instance *inst,
+                            // Return value.
+                            float &density);
+  float launchClkPeriod(const Pin *pin);
+  float maxPropagatedDensity(const Pin *pin);
+  void seedFuncLessOutputActivities(BfsFwdIterator &bfs);
+  bool evalRegHoldActivity(const Instance *reg,
+                           const Sequential &seq,
+                           float clk_density,
+                           // Return values.
+                           float &density,
+                           float &duty);
   LibertyPort *findLinkPort(const LibertyCell *cell,
                             const LibertyPort *scene_port);
   Pin *findLinkPin(const Instance *inst,
                    const LibertyPort *scene_port);
+  // Probability that any clock gate test enable of inst is 1.
+  float clockGateTestDuty(const Instance *inst);
   void clockGatePins(const Instance *inst,
                      // Return values.
                      const Pin *&enable,
@@ -276,6 +295,15 @@ protected:
   DdNode *substituteOutputPorts(DdNode *bdd);
   void findUnannotatedPins(const Instance *inst,
                            PinSeq &unannotated_pins);
+  // Probability that a when condition is true. Output pins are replaced by
+  // their functions so conditions such as "!A & Y" on an inverter are not
+  // evaluated as if A and Y were independent.
+  float whenDuty(FuncExpr *when,
+                 const Instance *inst);
+  // Referenced BDD of a when condition with output pins replaced by their
+  // functions. The caller dereferences it and clears the BDD variable map.
+  DdNode *whenBdd(FuncExpr *when,
+                  const Instance *inst);
   size_t pinCount();
 
 private:
@@ -303,6 +331,9 @@ private:
   bool instance_powers_valid_{false};
 
   static constexpr int max_activity_passes_ = 50;
+  std::unordered_map<const Pin*, float> launch_period_cache_;
+  bool convergence_warned_{false};
+  bool slew_limit_warned_{false};
 
   friend class PropActivityVisitor;
 };

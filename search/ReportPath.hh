@@ -63,7 +63,7 @@ public:
               std::string_view title,
               size_t width,
               bool left_justify,
-              Unit *unit,
+              const Unit *unit,
               ReportFieldGetValue get_value);
   void setProperties(std::string_view title,
                      size_t width,
@@ -74,7 +74,7 @@ public:
   size_t width() const { return width_; }
   void setWidth(size_t width);
   bool leftJustify() const { return left_justify_; }
-  Unit *unit() const { return unit_; }
+  const Unit *unit() const { return unit_; }
   const std::string &blank() const { return blank_; }
   void setEnabled(bool enabled);
   bool enabled() const { return enabled_; }
@@ -88,7 +88,7 @@ protected:
   std::string title_;
   size_t width_;
   bool left_justify_;
-  Unit *unit_;
+  const Unit *unit_;
   bool enabled_{false};
   ReportFieldGetValue get_value_;
   std::string blank_;
@@ -215,7 +215,7 @@ public:
                          size_t width,
                          bool left_justify,
                          // nullptr for string fields.
-                         Unit *unit,
+                         const Unit *unit,
                          ReportFieldGetValue get_value);
   ReportField *fieldSlew() const { return field_slew_; }
   ReportField *fieldFanout() const { return field_fanout_; }
@@ -253,6 +253,15 @@ protected:
   std::string pathEndpoint(const PathEnd *end) const;
   std::string pathStartpoint(const PathEnd *end,
                              const PathExpanded &expanded) const;
+  void reportSummaryFields(const Path *start,
+                           const Path *end,
+                           std::string &line) const;
+  void reportSummaryField(const ReportField *field,
+                          std::string_view path_end,
+                          const Path *path,
+                          std::string &line) const;
+  std::string summaryFieldValue(const ReportField *field,
+                                const Path *path) const;
   void reportBorrowing(const PathEndLatchCheck *end,
                        Arrival &borrow,
                        Arrival &time_given_to_startpoint) const;
@@ -317,7 +326,7 @@ protected:
                               float time_offset,
                               float path_time_offset,
                               bool clk_used_as_data,
-                              const Mode *mode) const;
+                              const Scene *scene) const;
   bool reportGenClkSrcPath1(const Clock *clk,
                             const Pin *clk_pin,
                             const RiseFall *clk_rf,
@@ -325,7 +334,7 @@ protected:
                             float gclk_time,
                             float time_offset,
                             bool clk_used_as_data,
-                            const Mode *mode) const;
+                            const Scene *scene) const;
   void reportClkSrcLatency(Arrival insertion,
                            float clk_time,
                            const EarlyLate *early_late) const;
@@ -426,6 +435,7 @@ protected:
                   const Path *path,
                   float cap,
                   const Slew &slew,
+                  float noise,
                   float fanout,
                   const Delay &incr,
                   float variation,
@@ -555,6 +565,7 @@ protected:
   ReportField *field_incr_;
   ReportField *field_capacitance_;
   ReportField *field_slew_;
+  ReportField *field_noise_;
   ReportField *field_fanout_;
   ReportField *field_variation_;
   ReportField *field_src_attr_;

@@ -57,7 +57,7 @@ class TimingArc;
 class TimingArcAttrs;
 class InternalPower;
 class LeakagePower;
-class GeneratedClock;
+class LibertyGenClk;
 class Sequential;
 class FuncExpr;
 class TimingModel;
@@ -74,6 +74,7 @@ using LibertyLibrarySeqIterator = VectorIterator<LibertyLibrarySeq, LibertyLibra
 using LibertyCellSeq = std::vector<LibertyCell*>;
 using LibertyCellSeqIterator = VectorIterator<LibertyCellSeq, LibertyCell*>;
 using SequentialSeq = std::vector<Sequential>;
+using LibertyGenClkSeq = std::vector<LibertyGenClk*>;
 using LibertyCellEquivMap = std::map<LibertyCell*, LibertyCellSeq*>;
 using LibertyPortSeq = std::vector<LibertyPort*>;
 using LibertyPortSeqIterator = VectorIterator<LibertyPortSeq, LibertyPort*>;

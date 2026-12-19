@@ -39,7 +39,7 @@
 
 #include "ConcreteLibrary.hh"
 #include "FuncExpr.hh"
-#include "GeneratedClock.hh"
+#include "LibertyGenClk.hh"
 #include "InternalPower.hh"
 #include "LeakagePower.hh"
 #include "Liberty.hh"
@@ -392,6 +392,7 @@ LibWriter::writePortAttrs(LibertyPort *port)
   w_.boolean(port->isClockGateClock());
   w_.boolean(port->isClockGateEnable());
   w_.boolean(port->isClockGateOut());
+  w_.boolean(port->isClockGateTest());
   w_.boolean(port->isPllFeedback());
   w_.boolean(port->isolationCellData());
   w_.boolean(port->isolationCellEnable());
@@ -471,6 +472,7 @@ LibWriter::writeCell(LibertyCell *cell)
   w_.boolean(cell->interfaceTiming());
   w_.str(cell->footprint());
   w_.str(cell->userFunctionClass());
+  w_.str(cell->retentionCell());
   w_.f32(cell->ocvArcDepth());
   // Needed so finish() can rebuild latch_enables_ from reloaded roles.
   w_.boolean(cell->hasInferedRegTimingArcs());
@@ -562,9 +564,9 @@ LibWriter::writeCell(LibertyCell *cell)
     }
   }
 
-  const GeneratedClockSeq &gen_clks = cell->generatedClocks();
+  const LibertyGenClkSeq &gen_clks = cell->libertyGenClks();
   w_.u32(static_cast<uint32_t>(gen_clks.size()));
-  for (const GeneratedClock *gc : gen_clks) {
+  for (const LibertyGenClk *gc : gen_clks) {
     w_.str(gc->name());
     w_.str(gc->clockPin());
     w_.str(gc->masterPin());

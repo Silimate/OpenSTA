@@ -165,9 +165,6 @@ public:
 
 };
 
-void
-initDelayConstants();
-
 inline float
 square(float x)
 {
@@ -295,17 +292,23 @@ delayDiv(float delay1,
          const Delay &delay2,
          const StaState *sta);
 
-const Delay &
-delayInitValue(const MinMax *min_max);
 bool
 delayIsInitValue(const Delay &delay,
                  const MinMax *min_max);
+// deprecated 2026-12-16 (use delayIsZero)
 bool
 delayZero(const Delay &delay,
-          const StaState *sta);
+          const StaState *sta) __attribute__ ((deprecated));;
+bool
+delayIsZero(const Delay &delay,
+            const StaState *sta);
+// deprecated 2026-12-16 (use delayIsInf)
 bool
 delayInf(const Delay &delay,
-         const StaState *sta);
+         const StaState *sta) __attribute__ ((deprecated));
+bool
+delayIsInf(const Delay &delay,
+           const StaState *sta);
 bool
 delayEqual(const Delay &delay1,
            const Delay &delay2,

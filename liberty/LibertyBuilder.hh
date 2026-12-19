@@ -122,6 +122,11 @@ protected:
                            const RiseFall *from_rf,
                            const RiseFall *to_rf,
                            TimingModel *model);
+  TimingArcSet *makeLatchDtoQArcs(LibertyCell *cell,
+                                  LibertyPort *from_port,
+                                  LibertyPort *to_port,
+                                  const Sequential *seq,
+                                  const TimingArcAttrsPtr &attrs);
   TimingArcSet *makeRegLatchArcs(LibertyCell *cell,
                                  LibertyPort *from_port,
                                  LibertyPort *to_port,

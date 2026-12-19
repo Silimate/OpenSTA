@@ -75,6 +75,10 @@ set_max_time_borrow 0.07 [get_pins r1/Q]
 set_min_pulse_width -high 0.246813
 set_min_pulse_width 0.11 [get_clocks clk]
 set_min_pulse_width 0.09 [get_pins r1/CK]
+set_assigned_transition -rise -max 0.0765432 [get_pins u2/A1]
+set_assigned_delay -cell -rise -max -from r3/CK -to r3/Q 0.0432198
+set_assigned_delay -net -from r3/Q -to out 0.0123987
+set_assigned_check -setup -from r3/CK -to r3/D 0.0654321
 set_max_area 12345.678
 set_max_leakage_power 0.00012345
 set_max_dynamic_power 0.0006789}
@@ -93,6 +97,48 @@ $dump" sdc_cdump]
 set warm [stadb_run "read_sta_db $stadb_file
 $dump" sdc_wdump]
 stadb_check "sdc clocks" $cold $warm
+
+# Recompute delays so the warm values come from the restored annotations
+# rather than the cached graph delays.
+set assigned_dump {sta::delays_invalid
+foreach {from to} {r1/CK r1/Q r3/CK r3/Q r3/Q out r3/CK r3/D} {
+  stadb_dump_edge_delays $from $to
+}
+foreach pin {r3/Q u2/A1} {
+  foreach prop {slew_max slew_min} {
+    puts "sdc pin $pin $prop [stadb_prop [get_pins $pin] $prop]"
+  }
+}}
+
+set cold [stadb_run "$stadb_build
+$assigned_dump" sdc_cassigned]
+set warm [stadb_run "read_sta_db $stadb_file
+$assigned_dump" sdc_wassigned]
+stadb_check "sdc assigned timing" $cold $warm
+
+set propagated_file [make_result_file "stadb_sdc.propagated.stadb"]
+set propagated_build {read_liberty ../examples/nangate45_slow.lib.gz
+read_verilog ../examples/example1.v
+link_design top
+create_clock -name pclk -period 10 clk1
+create_clock -name pinclk -period 10 clk2
+create_clock -name iclk -period 10 clk3
+create_generated_clock -name gclk -source clk1 -divide_by 2 [get_pins r1/Q]
+set_clock_transition 0.234567891 {pclk pinclk iclk}
+set_clock_latency -clock pinclk 0.3 [get_pins r2/CK]
+set_propagated_clock pclk
+set_propagated_clock [get_pins r2/CK]}
+set propagated_dump {sta::delays_invalid
+foreach reg {r1 r2 r3} {
+  stadb_dump_edge_delays $reg/CK $reg/Q
+}}
+
+set cold [stadb_run "$propagated_build
+write_sta_db $propagated_file
+$propagated_dump" sdc_cpropagated]
+set warm [stadb_run "read_sta_db $propagated_file
+$propagated_dump" sdc_wpropagated]
+stadb_check "sdc propagated clock timing" $cold $warm
 
 stadb_run "$stadb_build
 write_sdc -no_timestamp $cold_sdc" sdc_csdc

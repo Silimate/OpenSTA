@@ -443,8 +443,7 @@ Library *
 ConcreteNetwork::makeLibrary(std::string_view name,
                              std::string_view filename)
 {
-  ConcreteLibrary *library = new ConcreteLibrary(std::string(name),
-                                                 std::string(filename), false);
+  ConcreteLibrary *library = new ConcreteLibrary(name, filename, false);
   addLibrary(library);
   return reinterpret_cast<Library*>(library);
 }
@@ -453,8 +452,7 @@ LibertyLibrary *
 ConcreteNetwork::makeLibertyLibrary(std::string_view name,
                                     std::string_view filename)
 {
-  LibertyLibrary *library = new LibertyLibrary(std::string(name),
-                                               std::string(filename));
+  LibertyLibrary *library = new LibertyLibrary(name, filename);
   addLibrary(library);
   return library;
 }
@@ -694,7 +692,7 @@ ConcreteNetwork::makeBundlePort(Cell *cell,
 
 void
 ConcreteNetwork::setDirection(Port *port,
-                              PortDirection *dir)
+                              const PortDirection *dir)
 {
   ConcretePort *cport = reinterpret_cast<ConcretePort*>(port);
   cport->setDirection(dir);
@@ -817,7 +815,7 @@ ConcreteNetwork::libertyPort(const Port *port) const
   return cport->libertyPort();
 }
 
-PortDirection *
+const PortDirection *
 ConcreteNetwork::direction(const Port *port) const
 {
   const ConcretePort *cport = reinterpret_cast<const ConcretePort*>(port);
@@ -1094,7 +1092,7 @@ ConcreteNetwork::port(const Pin *pin) const
   return reinterpret_cast<Port*>(cpin->port());
 }
 
-PortDirection *
+const PortDirection *
 ConcreteNetwork::direction(const Pin *pin) const
 {
   const ConcretePin *cpin = reinterpret_cast<const ConcretePin*>(pin);

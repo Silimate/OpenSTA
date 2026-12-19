@@ -4,7 +4,7 @@
 # get_cells miss (warnings 125/127).
 
 read_liberty ../examples/sky130hd_tt.lib.gz
-read_verilog ../examples/gcd_sky130hd.v
+read_verilog ../examples/gcd_sky130hd.v.gz
 link_design gcd
 
 # Present: no warning, one object.

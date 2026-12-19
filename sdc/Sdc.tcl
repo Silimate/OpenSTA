@@ -53,7 +53,7 @@ proc_redirect read_sdc {
 
   check_argc_eq1 "read_sdc" $args
   set echo [info exists flags(-echo)]
-  set filename [file nativename [lindex $args 0]]
+  set filename [file_tilde_expand [lindex $args 0]]
 
   set prev_unknown [namespace eval :: { namespace unknown }]
   namespace eval :: { namespace unknown sta::sta_sdc_unknown }
@@ -91,28 +91,13 @@ proc sta_sdc_unknown { args } {
   }
 
   # Command name abbreviation support.
-  # SILIMATE: resolve against the global namespace, as the global
-  # sta_unknown did. Inside namespace sta, info commands also sees
-  # sta:: internals, so link matches link_design_cmd too.
-  set ret [catch {set cmds [namespace eval :: [list info commands $name*]]} msg]
-  if {[string equal $name "::"]} {
-    set name ""
-  }
+  set ret [catch {set abbrev [find_cmd_abbrev $name]} msg]
   if { $ret != 0 } {
-    return -code $ret -errorcode $errorCode \
-      "Error in unknown while checking if \"$name\" is a unique command abbreviation: $msg."
+    return -code $ret -errorcode $errorCode $msg
   }
-  if { [llength $cmds] == 1 } {
+  if { $abbrev != "" } {
     sta::sta_warn 338 "command abbreviation will not be supported in a future release."
-    return [uplevel 1 [lreplace $args 0 0 $cmds]]
-  }
-  if { [llength $cmds] > 1 } {
-    if {[string equal $name ""]} {
-      return -code error "Empty command name \"\""
-    } else {
-      return -code error \
-        "Ambiguous command name \"$name\": [lsort $cmds]."
-    }
+    return [uplevel 1 [lreplace $args 0 0 $abbrev]]
   }
   return [uplevel 1 [::unknown {*}$args]]
 }
@@ -134,6 +119,7 @@ define_cmd_args "write_sdc" \
     -mode {SDC mode to write. The default is the current mode.}
     -map_hpins {Map hierarchical pins to leaf pins in the SDC.}
     filename {The name of the file to write the constraints to.}
+    -digits default
   }
 
 proc write_sdc { args } {
@@ -152,7 +138,7 @@ proc write_sdc { args } {
   }
   check_positive_integer "-digits" $digits
 
-  set filename [file nativename [lindex $args 0]]
+  set filename [file_tilde_expand [lindex $args 0]]
   set gzip [info exists flags(-gzip)]
   set no_timestamp [info exists flags(-no_timestamp)]
   set map_hpins [info exists flags(-map_hpins)]
@@ -495,6 +481,9 @@ define_cmd_args "get_cells" \
 where property is a property supported by the `get_property` command.  See the section "Filter Expressions" for additional forms.}
     -of_objects {The name of a pin or net, a list of pins returned by `get_pins`, or a list of nets returned by `get_nets`. The `-hierarchical` option cannot be used with `-of_objects`.}
     patterns {A list of instance name patterns.}
+    -regexp default
+    -nocase default
+    -quiet default
   }
 
 define_cmd_alias "get_cell" "get_cells"
@@ -590,6 +579,9 @@ define_cmd_args "get_clocks" {[-regexp] [-nocase] [-quiet|-q] [-filter expr] [pa
   "property==value"
 where property is a property supported by the `get_property` command.  See the section "Filter Expressions" for additional forms.}
     patterns {A list of clock name patterns.}
+    -regexp default
+    -nocase default
+    -quiet default
   }
 
 define_cmd_alias "get_clock" "get_clocks"
@@ -646,6 +638,9 @@ define_cmd_args "get_lib_cells" \
   "property==value"
 where property is a property supported by the `get_property` command.  See the section "Filter Expressions" for additional forms.}
     patterns {A list of library cell name patterns of the form library_name/cell_name.}
+    -regexp default
+    -nocase default
+    -quiet default
   }
 
 define_cmd_alias "get_lib_cell" "get_lib_cells"
@@ -742,6 +737,9 @@ define_cmd_args "get_lib_pins" \
   "property==value"
 where property is a property supported by the `get_property` command.  See the section "Filter Expressions" for additional forms.}
     patterns {A list of library port name patterns of the form library_name/cell_name/port_name.}
+    -regexp default
+    -nocase default
+    -quiet default
   }
 
 define_cmd_alias "get_lib_pin" "get_lib_pins"
@@ -864,6 +862,9 @@ define_cmd_args "get_libs" {[-regexp] [-nocase] [-quiet|-q] [-filter expr] [patt
   "property==value"
 where property is a property supported by the `get_property` command.  See the section "Filter Expressions" for additional forms.}
     patterns {A list of library name patterns.}
+    -regexp default
+    -nocase default
+    -quiet default
   }
 
 define_cmd_alias "get_lib" "get_libs"
@@ -957,6 +958,9 @@ define_cmd_args "get_nets" \
 where property is a property supported by the `get_property` command.  See the section "Filter Expressions" for additional forms.}
     -of_objects {The name of a pin, port or instance, a list of pins returned by `get_pins`, a list of ports returned by `get_ports`, or a list of instances returned by `get_cells`. A port matches the net connected to it. The `-hierarchical` option cannot be used with `-of_objects`.}
     patterns {A list of net name patterns.}
+    -regexp default
+    -nocase default
+    -quiet default
   }
 
 define_cmd_alias "get_net" "get_nets"
@@ -1067,6 +1071,9 @@ where property is a property supported by the `get_property` command.  See the s
     -leaf {Return only pins of leaf instances. With nets in `-of_objects`, each net is followed through the hierarchy to every leaf pin connected to it.}
     -of_objects {The name of a net, port or instance, a list of nets returned by `get_nets`, a list of ports returned by `get_ports`, or a list of instances returned by `get_cells`. A port matches the pins on the net connected to it. The `-hierarchical` option cannot be used with `-of_objects`.}
     patterns {A list of pin name patterns.}
+    -quiet default
+    -regexp default
+    -nocase default
   }
 
 define_cmd_alias "get_pin" "get_pins"
@@ -1188,6 +1195,9 @@ define_cmd_args "get_ports" \
 where property is a property supported by the `get_property` command.  See the section "Filter Expressions" for additional forms.}
     -of_objects {The name of  net or a list of nets returned by `get_nets`.}
     patterns {A list of port name patterns.}
+    -quiet default
+    -regexp default
+    -nocase default
   }
 
 define_cmd_alias "get_port" "get_ports"
@@ -1284,6 +1294,7 @@ create_clock -period 10 -waveform {8 2} -name clk {clk1 clk2 clk3}
     -waveform {`edge_list`: A list of edge rise and fall time.}
     -add {Add this clock to the clocks on pin_list.}
     pin_list {A list of pins driven by the clock.}
+    -comment default
   }
 
 proc create_clock { args } {
@@ -1389,7 +1400,7 @@ The `-multiply_by` option is used to generate a higher frequency clock from the 
 
 The `-divide_by` option is used to generate a lower frequency clock from the source clock. The clock divisor must be a positive integer. If the clock divisor is a power of two the source clock period is multiplied by divisor, the clock rise time is the same as the source clock, and the clock fall edge is one half period later. If the clock divisor is not a power of two the source clock waveform edge times are multiplied by divisor.
 
-The `-edges` option forms the generated clock waveform by selecting edges from the source clock waveform.
+The `-edges` option forms the generated clock waveform by selecting edges from the source clock waveform. `edge_list` must have an odd number of edges and at least three.
 
 If the `-invert` option is specified the waveform derived above is inverted.
 
@@ -1428,11 +1439,12 @@ The generated clock has a period of 20, rises at time 1 and falls at time 11.} \
     -multiply_by {`multiplier`: Multiply the master clock period by multiplier.}
     -duty_cycle {`duty_cycle`: The percent of the period that the generated clock is high (between 0 and 100).}
     -invert {Invert the master clock.}
-    -edges {`edge_list`: List of master clock edges to use in the generated clock. Edges are numbered from 1. edge_list must be 3 edges long.}
-    -edge_shift {`shift_list`: Not supported.}
+    -edges {`edge_list`: List of master clock edges to use in the generated clock. Edges are numbered from 1. `edge_list` must have an odd number of edges and at least three.}
+    -edge_shift {`shift_list`: Shift each selected master-clock edge by this many time units. The list length must match `-edges`.}
     -add {Add this clock to the existing clocks on pin_list.}
     -combinational {The generated clock is combinational, equivalent to `-divide_by 1`.}
     pin_list {A list of pins driven by the generated clock.}
+    -comment default
   }
 
 proc create_generated_clock { args } {
@@ -1516,6 +1528,9 @@ proc create_generated_clock { args } {
     }
   } elseif {[info exists keys(-edges)]} {
     set edges $keys(-edges)
+    set edge_count [llength $edges]
+    if { $edge_count < 3 } { sta_error 385 "-edges requires at least three edges." }
+    if { [expr $edge_count % 2] == 0 } { sta_error 3850 "-edges requires an odd number of edges." }
     set prev_edge [expr [lindex $edges 0] - 1]
     foreach edge $edges {
       check_cardinal "-edges" $edge
@@ -1612,6 +1627,7 @@ define_cmd_args "group_path" \
     -rise_to {Group rising paths to a list of clocks, instances, ports or pins.}
     -fall_to {Group falling paths to a list of clocks, instances, port-s or pins.}
     -default {Restore the paths in the path group `-from`/`-to`/`-through`/`-to` to their default path group.}
+    -comment default
   }
 
 # The -weight and -critical_range arguments are ignored.
@@ -1692,6 +1708,10 @@ global
     -high {The gating clock is active high (pin and instance objects only).}
     -low {The gating clock is active low (pin and instance objects only).}
     objects {A list of clocks, instances, pins or ports.}
+    -setup default
+    -hold default
+    -rise default
+    -fall default
   }
 
 proc set_clock_gating_check { args } {
@@ -1765,6 +1785,7 @@ define_cmd_args "set_clock_groups" \
     -asynchronous {The clock groups are asynchronous. Paths between clock groups are considered for noise analysis.}
     -allow_paths {Allow paths between clock groups (do not mark them as false).}
     -group {A list of clocks in one group. Repeat `-group` for each group.}
+    -comment default
   }
 
 proc set_clock_groups { args } {
@@ -1896,6 +1917,12 @@ define_cmd_args "set_clock_latency" \
     -clock {`clock`: If multiple clocks are defined at a pin this use this option to specify the latency for a specific clock.}
     delay {Clock source or insertion delay.}
     objects {A list of clocks, pins or ports.}
+    -rise default
+    -fall default
+    -min default
+    -max default
+    -early default
+    -late default
   }
 
 proc set_clock_latency { args } {
@@ -2028,13 +2055,13 @@ proc set_sense { args } {
   set type "clock"
   if { [info exists keys(-type)] } {
     set type $keys(-type)
-    if { $type == "data" } {
-      sta_warn 413 "set_sense -type data not supported."
-    } elseif { $type == "clock" } {
-      set_clock_sense_cmd1 "set_sense" $args
-    } else {
-      sta_error 414 "set_sense -type clock|data"
-    }
+  }
+  if { $type == "data" } {
+    sta_warn 413 "set_sense -type data not supported."
+  } elseif { $type == "clock" } {
+    set_clock_sense_cmd1 "set_sense" $args
+  } else {
+    sta_error 414 "set_sense -type clock|data"
   }
 }
 
@@ -2101,6 +2128,10 @@ define_cmd_args "set_clock_transition" \
   -arg_help {
     transition {Clock transition time (slew).}
     clocks {A list of clocks.}
+    -rise default
+    -fall default
+    -min default
+    -max default
   }
 
 proc set_clock_transition { args } {
@@ -2170,6 +2201,14 @@ set_clock_uncertainty -from [get_clock clk1] -to [get_clocks clk2] -rise .1
     -half_cycle_jitter {Apply the uncertainty as half-cycle jitter.}
     uncertainty {Clock uncertainty.}
     objects {A list of clocks, ports or pins.}
+    -rise_from default
+    -fall_from default
+    -rise_to default
+    -fall_to default
+    -rise default
+    -fall default
+    -setup default
+    -hold default
   }
 
 proc set_clock_uncertainty { args } {
@@ -2272,6 +2311,14 @@ define_cmd_args "unset_clock_uncertainty" \
     -to {`to_clock`: Inter-clock uncertainty target clock.}
     uncertainty {Clock uncertainty.}
     objects {A list of clocks, ports or pins.}
+    -rise_from default
+    -fall_from default
+    -rise_to default
+    -fall_to default
+    -rise default
+    -fall default
+    -setup default
+    -hold default
   }
 
 proc unset_clock_uncertainty { args } {
@@ -2365,6 +2412,12 @@ define_cmd_args "set_data_check" \
     -to {`to_pin`: A pin that the setup/hold check is applied to.}
     -clock {`clock`: The setup/hold check clock.}
     margin {The setup or hold time margin.}
+    -rise_from default
+    -fall_from default
+    -rise_to default
+    -fall_to default
+    -setup default
+    -hold default
   }
 
 proc set_data_check { args } {
@@ -2428,6 +2481,12 @@ define_cmd_args "unset_data_check" \
     -from {`from_object`: A pin used as the timing check reference.}
     -to {`to_object`: A pin that the setup/hold check is applied to.}
     -clock {The setup/hold check clock.}
+    -rise_from default
+    -fall_from default
+    -rise_to default
+    -fall_to default
+    -setup default
+    -hold default
   }
 
 proc unset_data_check { args } {
@@ -2795,6 +2854,17 @@ Objects in to_list can be clocks, register/latch instances, or register/latch cl
     -from {A list of clocks, instances, ports or pins.}
     -through {A list of instances, pins or nets.}
     -to {A list of clocks, instances, ports or pins.}
+    -setup default
+    -hold default
+    -rise default
+    -fall default
+    -comment default
+    -rise_from default
+    -fall_from default
+    -rise_through default
+    -fall_through default
+    -rise_to default
+    -fall_to default
   }
 
 proc set_false_path { args } {
@@ -2842,7 +2912,13 @@ proc set_false_path { args } {
 
 define_cmd_args "set_ideal_latency" \
   {[-rise] [-fall] [-min] [-max] delay objects} \
-  -help {The `set_ideal_latency` command is parsed but ignored.}
+  -help {The `set_ideal_latency` command is parsed but ignored.} \
+  -arg_help {
+    -rise default
+    -fall default
+    -min default
+    -max default
+  }
 
 proc set_ideal_latency { args } {
   # ignored
@@ -2869,7 +2945,13 @@ proc set_ideal_network { args } {
 
 define_cmd_args "set_ideal_transition" \
   {[-rise] [-fall] [-min] [-max] transition_time objects} \
-  -help {The `set_ideal_transition` command is parsed but ignored.}
+  -help {The `set_ideal_transition` command is parsed but ignored.} \
+  -arg_help {
+    -rise default
+    -fall default
+    -min default
+    -max default
+  }
 
 proc set_ideal_transition { args } {
   # ignored
@@ -2910,6 +2992,10 @@ Paths from inputs that do not have an arrival time defined by `set_input_delay` 
     -add_delay {Add this arrival to any existing arrivals.}
     delay {The arrival time after clock.}
     pin_port_list {A list of pins or ports.}
+    -rise default
+    -fall default
+    -max default
+    -min default
   }
 
 proc set_input_delay { args } {
@@ -2927,7 +3013,7 @@ proc set_port_delay { cmd sta_cmd cmd_args port_dirs } {
   set delay_arg [lindex $cmd_args 0]
   check_float "delay" $delay_arg
   set delay [time_ui_sta $delay_arg]
-  set pins [get_port_pins_error "pins" [lindex $cmd_args 1]]
+  set pins [get_port_pins_warn "pins" [lindex $cmd_args 1]]
   
   set clk "NULL"
   if [info exists keys(-clock)] {
@@ -2982,6 +3068,10 @@ define_cmd_args "unset_input_delay" \
     -clock {Unset the arrival time from clock.}
     -clock_fall {Unset the arrival time from the falling edge of clock}
     pin_port_list {A list of pins or ports.}
+    -rise default
+    -fall default
+    -max default
+    -min default
   }
 
 proc unset_input_delay { args } {
@@ -3008,6 +3098,15 @@ When the `-ignore_clock_latency` option is used clock latency at the source and 
     -probe {Do not break paths at internal pins (non startpoints).}
     -reset_path {Remove any matching `set_false_path`, `set_multicycle_path`, `set_max_delay`, `set_min_delay` exceptions first.}
     delay {The maximum delay.}
+    -rise default
+    -fall default
+    -comment default
+    -rise_from default
+    -fall_from default
+    -rise_through default
+    -fall_through default
+    -rise_to default
+    -fall_to default
   }
 
 proc set_max_delay { args } {
@@ -3097,6 +3196,15 @@ When the `-ignore_clock_latency` option is used clock latency at the source and 
     -probe {Do not break paths at internal pins (non startpoints).}
     -reset_path {Remove any matching `set_false_path`, `set_multicycle_path`, `set_max_delay`, `set_min_delay` exceptions first.}
     delay {The minimum delay.}
+    -rise default
+    -fall default
+    -comment default
+    -rise_from default
+    -fall_from default
+    -rise_through default
+    -fall_through default
+    -rise_to default
+    -fall_to default
   }
 
 proc set_min_delay { args } {
@@ -3117,6 +3225,17 @@ define_cmd_args "set_path_margin" \
     -through {A list of instances, pins or nets.}
     -to {A list of clocks, instances, ports or pins.}
     margin {Signed slack adjustment applied on the capture clock. A positive margin tightens the path and a negative margin loosens it.}
+    -rise_through default
+    -fall_through default
+    -setup default
+    -hold default
+    -rise default
+    -fall default
+    -comment default
+    -rise_from default
+    -fall_from default
+    -rise_to default
+    -fall_to default
   }
 
 proc set_path_margin { args } {
@@ -3226,6 +3345,17 @@ define_cmd_args "set_multicycle_path" \
     -to {A list of clocks, instances, ports or pins.}
     -reset_path {Remove any matching `set_false_path`, `set_multicycle_path`, `set_max_delay`, `set_min_delay` exceptions first.}
     path_multiplier {The number of clock periods to add to the path required time.}
+    -setup default
+    -hold default
+    -rise default
+    -fall default
+    -comment default
+    -rise_from default
+    -fall_from default
+    -rise_through default
+    -fall_through default
+    -rise_to default
+    -fall_to default
   }
 
 proc set_multicycle_path { args } {
@@ -3301,6 +3431,16 @@ define_cmd_args "unset_path_exceptions" \
     -from {`from`: A list of clocks, instances, ports or pins.}
     -through {`through`: A list of instances, pins or nets.}
     -to {`to`: A list of clocks, instances, ports or pins.}
+    -setup default
+    -hold default
+    -rise default
+    -fall default
+    -rise_from default
+    -fall_from default
+    -rise_through default
+    -fall_through default
+    -rise_to default
+    -fall_to default
   }
 
 proc unset_path_exceptions { args } {
@@ -3385,6 +3525,10 @@ The `-reference_pin` option is used to specify a timing check with respect to th
     -add_delay {Add this output delay to any existing output delays.}
     delay {The external delay to the check clocked by clock.}
     pin_port_list {A list of pins or ports.}
+    -rise default
+    -fall default
+    -max default
+    -min default
   }
 
 proc set_output_delay { args } {
@@ -3403,6 +3547,10 @@ define_cmd_args "unset_output_delay" \
     -clock {The arrival time is from this clock.}
     -clock_fall {The arrival time is from the falling edge of clock}
     pin_port_list {A list of pins or ports.}
+    -rise default
+    -fall default
+    -max default
+    -min default
   }
 
 proc unset_output_delay { args } {
@@ -3539,6 +3687,10 @@ define_cmd_args "set_drive" {[-rise] [-fall] [-min] [-max] \
   -arg_help {
     resistance {The external drive resistance.}
     ports {A list of ports.}
+    -rise default
+    -fall default
+    -min default
+    -max default
   }
 
 proc set_drive { args } {
@@ -3577,6 +3729,10 @@ define_cmd_args "set_driving_cell" \
     -dont_scale {Do not scale the driving cell delay. Ignored.}
     -no_design_rule {Do not apply driving cell design rules. Ignored.}
     ports {A list of ports.}
+    -rise default
+    -fall default
+    -min default
+    -max default
   }
 
 proc set_driving_cell { args } {
@@ -3711,6 +3867,10 @@ define_cmd_args "set_input_transition" \
   -arg_help {
     transition {The transition time (slew).}
     port_list {A list of ports.}
+    -rise default
+    -fall default
+    -min default
+    -max default
   }
 
 proc set_input_transition { args } {
@@ -3767,6 +3927,10 @@ When annotating net wire capacitance with the `-subtract_pin_load` option the ca
     -wire_load {capacitance is external wire capacitance (ports only).}
     capacitance {The capacitance, in library capacitance units.}
     objects {A list of nets or ports.}
+    -rise default
+    -fall default
+    -max default
+    -min default
   }
 
 proc set_load { args } {
@@ -3940,6 +4104,8 @@ If specified for a clock, the maximum transition is applied to all pins in the c
     -clock_path {Set the  max slew for clock paths.}
     transition {The maximum slew/transition time.}
     objects {List of clocks, ports or designs.}
+    -rise default
+    -fall default
   }
 
 proc set_max_transition { args } {
@@ -3999,6 +4165,8 @@ define_cmd_args "set_port_fanout_number" \
   -arg_help {
     fanout {The external fanout of the ports.}
     port_list {A list of ports.}
+    -max default
+    -min default
   }
 
 proc set_port_fanout_number { args } {
@@ -4022,6 +4190,8 @@ define_cmd_args "set_resistance" {[-min] [-max] resistance nets} \
   -arg_help {
     resistance {The net resistance.}
     nets {A list of nets.}
+    -min default
+    -max default
   }
 
 proc set_resistance { args } {
@@ -4057,6 +4227,8 @@ Use the `unset_timing_derate` command to remove all derating factors.} \
     -cell_check {Derate cell timing check margins.}
     derate {The derating factor to apply to delays.}
     objects {A list of instances, library cells, or nets.}
+    -rise default
+    -fall default
   }
 
 proc set_timing_derate { args } {
@@ -4324,6 +4496,8 @@ define_cmd_args "set_operating_conditions" \
     condition {The operating condition for analysis type single.}
     -min_library {`min_lib`: The name of the library that contains min_condition.}
     -max_library {`max_lib`: The name of the library that contains max_condition.}
+    -min {`min_condition`: Operating condition for minimum delay analysis.}
+    -max {`max_condition`: Operating condition for maximum delay analysis.}
   }
 
 proc set_operating_conditions { args } {
@@ -4421,6 +4595,8 @@ define_cmd_args "set_wire_load_model" \
     -name {`model_name`: The name of a wire load model.}
     -library {`library`: Library to look for model_name.}
     objects {Not supported.}
+    -min default
+    -max default
   }
 
 proc set_wire_load_model { args } {
@@ -4466,6 +4642,8 @@ define_cmd_args "set_wire_load_selection_group" \
     -library {Library to look for group_name.}
     group_name {A wire load selection group name.}
     objects {Not supported.}
+    -min default
+    -max default
   }
 
 proc set_wire_load_selection_group { args } {
@@ -4635,6 +4813,311 @@ proc power_arg_sta { cmd cmd_args } {
 #
 ################################################################
 
+define_cmd_args "set_assigned_delay" \
+  {-cell|-net [-rise] [-fall] [-min] [-max]\
+     [-from from_pins] [-to to_pins] delay} \
+  -help {The `set_assigned_delay` command is used to annotate the delays between two pins on an instance or net. The annotated delay overrides the calculated delay. This command is an interactive way to back-annotate delays like an SDF file.} \
+  -arg_help {
+    -cell {Annotate the delays between two pins on an instance.}
+    -net {Annotate the delays between two pins on a net.}
+    -from {A list of pins.}
+    -to {A list of pins.}
+    delay {The delay between from_pins and to_pins.}
+    -rise default
+    -fall default
+    -min default
+    -max default
+  }
+
+# Change the delay for timing arcs between from_pins and to_pins matching
+# on cell (instance) or net.
+proc set_assigned_delay { args } {
+  parse_key_args "set_assigned_delay" args keys {-from -to} \
+    flags {-cell -net -rise -fall -max -min}
+  check_argc_eq1 "set_assigned_delay" $args
+  set min_max [parse_min_max_all_check_flags flags]
+  set to_rf [parse_rise_fall_flags flags]
+
+  if [info exists keys(-from)] {
+    set from_pins [get_port_pins_error "from_pins" $keys(-from)]
+  } else {
+    sta_error 2501 "set_assigned_delay missing -from argument."
+  }
+  if [info exists keys(-to)] {
+    set to_pins [get_port_pins_error "to_pins" $keys(-to)]
+  } else {
+    sta_error 2502 "set_assigned_delay missing -to argument."
+  }
+
+  set delay [lindex $args 0]
+  if {![string is double $delay]} {
+    sta_error 2503 "set_assigned_delay delay is not a float."
+  }
+  set delay [time_ui_sta $delay]
+
+  if {[info exists flags(-cell)] && [info exists flags(-net)]} {
+    sta_error 2504 "set_annotated_delay -cell and -net options are mutually excluive."
+  }
+  set_annotated_delay $from_pins $to_pins $to_rf $min_max $delay \
+    [info exists flags(-cell)] [info exists flags(-net)]
+}
+
+################################################################
+
+define_cmd_args "unset_assigned_delay" \
+  {-cell|-net [-rise] [-fall] [-min] [-max]\
+     [-from from_pins] [-to to_pins]} \
+  -help {The `unset_assigned_delay` command removes delays annotated by `set_assigned_delay`.} \
+  -arg_help {
+    -cell {Remove annotated delays between two pins on an instance.}
+    -net {Remove annotated delays between two pins on a net.}
+    -from {A list of pins.}
+    -to {A list of pins.}
+    -rise default
+    -fall default
+    -min default
+    -max default
+  }
+
+proc unset_assigned_delay { args } {
+  parse_key_args "unset_assigned_delay" args keys {-from -to} \
+    flags {-cell -net -rise -fall -max -min}
+  check_argc_eq0 "unset_assigned_delay" $args
+  set min_max [parse_min_max_all_check_flags flags]
+  set to_rf [parse_rise_fall_flags flags]
+
+  if [info exists keys(-from)] {
+    set from_pins [get_port_pins_error "from_pins" $keys(-from)]
+  } else {
+    sta_error 2519 "unset_assigned_delay missing -from argument."
+  }
+  if [info exists keys(-to)] {
+    set to_pins [get_port_pins_error "to_pins" $keys(-to)]
+  } else {
+    sta_error 2520 "unset_assigned_delay missing -to argument."
+  }
+
+  if {[info exists flags(-cell)] && [info exists flags(-net)]} {
+    sta_error 2521 "unset_assigned_delay -cell and -net options are mutually exclusive."
+  }
+  unset_annotated_delay $from_pins $to_pins $to_rf $min_max \
+    [info exists flags(-cell)] [info exists flags(-net)]
+}
+
+################################################################
+
+define_cmd_args "set_assigned_check" \
+  {-setup|-hold|-recovery|-removal [-rise] [-fall]\
+     [-min] [-max]\
+     [-from from_pins] [-to to_pins] [-clock rise|fall]\
+     [-cond sdf_cond] check_value} \
+  -help {The `set_assigned_check` command is used to annotate the timing checks between two pins on an instance. The annotated delay overrides the calculated delay. This command is an interactive way to back-annotate delays like an SDF file.} \
+  -arg_help {
+    -recovery {Annotate recovery timing checks.}
+    -removal {Annotate removal timing checks.}
+    -from {A list of pins for the clock.}
+    -to {A list of pins for the data.}
+    -clock {`rise|fall`: The timing check clock pin transition.}
+    -cond {SDF condition string for the annotated check.}
+    margin {The timing check margin.}
+    -setup default
+    -hold default
+    -rise default
+    -fall default
+    -min default
+    -max default
+  }
+
+proc set_assigned_check { args } {
+  parse_key_args "set_assigned_check" args \
+    keys {-from -to -clock -cond} \
+    flags {-setup -hold -recovery -removal -rise -fall -max -min}
+  check_argc_eq1 "set_assigned_check" $args
+
+  if { [info exists keys(-from)] } {
+    set from_pins [get_port_pins_error "from_pins" $keys(-from)]
+  } else {
+    sta_error 2510 "set_assigned_check missing -from argument."
+  }
+  set from_rf "rise_fall"
+  if { [info exists keys(-clock)] } {
+    set clk_arg $keys(-clock)
+    if { $clk_arg eq "rise" \
+           || $clk_arg eq "fall" } {
+      set from_rf $clk_arg
+    } else {
+      sta_error 2511 "set_assigned_check -clock must be rise or fall."
+    }
+  }
+
+  if { [info exists keys(-to)] } {
+    set to_pins [get_port_pins_error "to_pins" $keys(-to)]
+  } else {
+    sta_error 2512 "set_assigned_check missing -to argument."
+  }
+  set to_rf [parse_rise_fall_flags flags]
+  set min_max [parse_min_max_all_check_flags flags]
+
+  if { [info exists flags(-setup)] } {
+    set role "setup"
+  } elseif { [info exists flags(-hold)] } {
+    set role "hold"
+  } elseif { [info exists flags(-recovery)] } {
+    set role "recovery"
+  } elseif { [info exists flags(-removal)] } {
+    set role "removal"
+  } else {
+    sta_error 2513 "set_assigned_check missing -setup|-hold|-recovery|-removal check type.."
+  }
+  set cond ""
+  if { [info exists keys(-cond)] } {
+    set cond $keys(-cond)
+  }
+  set check_value [lindex $args 0]
+  if { ![string is double $check_value] } {
+    sta_error 2514 "set_assigned_check check_value is not a float."
+  }
+  set check_value [time_ui_sta $check_value]
+
+  set_annotated_check $from_pins $from_rf $to_pins $to_rf $role \
+    $min_max $cond $check_value
+}
+
+################################################################
+
+define_cmd_args "unset_assigned_check" \
+  {-setup|-hold|-recovery|-removal [-rise] [-fall]\
+     [-min] [-max]\
+     [-from from_pins] [-to to_pins] [-clock rise|fall]\
+     [-cond sdf_cond]} \
+  -help {The `unset_assigned_check` command removes timing checks annotated by `set_assigned_check`.} \
+  -arg_help {
+    -recovery {Remove annotated recovery timing checks.}
+    -removal {Remove annotated removal timing checks.}
+    -from {A list of pins for the clock.}
+    -to {A list of pins for the data.}
+    -clock {`rise|fall`: The timing check clock pin transition.}
+    -cond {SDF condition string for the annotated check.}
+    -setup default
+    -hold default
+    -rise default
+    -fall default
+    -min default
+    -max default
+  }
+
+proc unset_assigned_check { args } {
+  parse_key_args "unset_assigned_check" args \
+    keys {-from -to -clock -cond} \
+    flags {-setup -hold -recovery -removal -rise -fall -max -min}
+  check_argc_eq0 "unset_assigned_check" $args
+
+  if { [info exists keys(-from)] } {
+    set from_pins [get_port_pins_error "from_pins" $keys(-from)]
+  } else {
+    sta_error 2526 "unset_assigned_check missing -from argument."
+  }
+  set from_rf "rise_fall"
+  if { [info exists keys(-clock)] } {
+    set clk_arg $keys(-clock)
+    if { $clk_arg eq "rise" \
+           || $clk_arg eq "fall" } {
+      set from_rf $clk_arg
+    } else {
+      sta_error 2527 "unset_assigned_check -clock must be rise or fall."
+    }
+  }
+
+  if { [info exists keys(-to)] } {
+    set to_pins [get_port_pins_error "to_pins" $keys(-to)]
+  } else {
+    sta_error 2528 "unset_assigned_check missing -to argument."
+  }
+  set to_rf [parse_rise_fall_flags flags]
+  set min_max [parse_min_max_all_check_flags flags]
+
+  if { [info exists flags(-setup)] } {
+    set role "setup"
+  } elseif { [info exists flags(-hold)] } {
+    set role "hold"
+  } elseif { [info exists flags(-recovery)] } {
+    set role "recovery"
+  } elseif { [info exists flags(-removal)] } {
+    set role "removal"
+  } else {
+    sta_error 2529 "unset_assigned_check missing -setup|-hold|-recovery|-removal check type."
+  }
+  set cond ""
+  if { [info exists keys(-cond)] } {
+    set cond $keys(-cond)
+  }
+
+  unset_annotated_check $from_pins $from_rf $to_pins $to_rf $role \
+    $min_max $cond
+}
+
+################################################################
+
+define_cmd_args "set_assigned_transition" \
+  {[-rise] [-fall] [-min] [-max] slew pins} \
+  -help {The `set_assigned_transition` command is used to annotate the transition time (slew) of a pin. The annotated transition time overrides the calculated transition time.} \
+  -arg_help {
+    slew {The pin transition time.}
+    pin_list {A list of pins.}
+    -rise default
+    -fall default
+    -min default
+    -max default
+  }
+
+# Change the slew on a list of ports.
+proc set_assigned_transition { args } {
+  parse_key_args "set_assigned_transition" args keys {} \
+    flags {-rise -fall -max -min}
+
+  set min_max [parse_min_max_all_check_flags flags]
+  set rf [parse_rise_fall_flags flags]
+  check_argc_eq2 "set_assigned_transition" $args
+
+  set slew [lindex $args 0]
+  if {![string is double $slew]} {
+    sta_error 2518 "set_assigned_transition transition is not a float."
+  }
+  set slew [time_ui_sta $slew]
+  set pins [get_port_pins_error "pins" [lindex $args 1]]
+  foreach pin $pins {
+    set_annotated_slew $pin $min_max $rf $slew
+  }
+}
+
+################################################################
+
+define_cmd_args "unset_assigned_slew" \
+  {[-rise] [-fall] [-min] [-max] pins} \
+  -help {The `unset_assigned_slew` command removes transition times annotated by `set_assigned_transition`.} \
+  -arg_help {
+    pins {A list of pins.}
+    -rise default
+    -fall default
+    -min default
+    -max default
+  }
+
+proc unset_assigned_slew { args } {
+  parse_key_args "unset_assigned_slew" args keys {} \
+    flags {-rise -fall -max -min}
+  set min_max [parse_min_max_all_check_flags flags]
+  set rf [parse_rise_fall_flags flags]
+  check_argc_eq1 "unset_assigned_slew" $args
+
+  set pins [get_port_pins_error "pins" [lindex $args 0]]
+  foreach pin $pins {
+    unset_annotated_slew $pin $min_max $rf
+  }
+}
+
+################################################################
+
 define_cmd_args "set_pvt"\
   {insts [-min] [-max] [-process process] [-voltage voltage]\
      [-temperature temperature]} \
@@ -4644,6 +5127,8 @@ define_cmd_args "set_pvt"\
     -voltage {`voltage`: A voltage value (float).}
     -temperature {`temperature`: A temperature value (float).}
     instances {A list instances.}
+    -min default
+    -max default
   }
 
 proc set_pvt { args } {

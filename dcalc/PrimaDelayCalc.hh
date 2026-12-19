@@ -24,9 +24,11 @@
 
 #pragma once
 
+#include <Eigen/LU>
 #include <Eigen/SparseCore>
 #include <Eigen/SparseLU>
 #include <array>
+#include <limits>
 #include <map>
 #include <vector>
 
@@ -46,6 +48,7 @@ using PortIndexMap = std::map<const Pin*, size_t>;
 using MatrixSd = Eigen::SparseMatrix<double>;
 using PinLMap = std::map<const Pin*, Eigen::VectorXd, PinIdLess>;
 using WatchPinValuesMap = std::map<const Pin*, FloatSeq, PinIdLess>;
+using ParasiticNodeSet = std::set<ParasiticNode*>;
 
 using Waveform = Table;
 
@@ -61,7 +64,11 @@ public:
   ~PrimaDelayCalc() override;
   ArcDelayCalc *copy() override;
   void copyState(const StaState *sta) override;
+  void clear() override;
   std::string_view name() const override { return "prima"; }
+  // Prima reduced eqn order per gate.
+  size_t primaReduceOrder() const { return prima_gate_order_; }
+  // Prima reduced eqn order per gate.
   void setPrimaReduceOrder(size_t order);
   Parasitic *findParasitic(const Pin *drvr_pin,
                            const RiseFall *rf,
@@ -111,7 +118,7 @@ public:
   void clearWatchPins() override;
   PinSeq watchPins() const override;
   Waveform watchWaveform(const Pin *pin) override;
-  
+
 protected:
   void delaySlewPocv(ArcDcalcArg &dcalc_arg,
                      size_t drvr_idx,
@@ -125,10 +132,66 @@ protected:
                  const Eigen::VectorXd &x_init,
                  const Eigen::MatrixXd &x_to_v,
                  size_t order);
-  double maxTime();
-  double timeStep();
-  float driverResistance();
-  void updateCeffIdrvr();
+  float maxParasiticPathResistance(const ArcDcalcArg &dcalc_arg);
+  float parasiticDFS(ParasiticNode *node,
+                     const ParasiticResistor *from_res,
+                     ParasiticNodeResistorMap &resistor_map,
+                     ParasiticNodeSet &visited_nodes);
+  float driverResistance(const ArcDcalcArg &dcalc_arg);
+  enum class DrvrRegion {
+    hold_before,
+    hold_after,
+    time_current,
+    volt_current
+  };
+  struct DrvrIv {
+    double i = 0.0;
+    double gm = 0.0;
+    DrvrRegion region = DrvrRegion::time_current;
+    // Key for reusing an evaluation within one step.
+    double time = 0.0;
+    double ceff = 0.0;
+    double v = 0.0;
+    bool gm_valid = false;
+    bool valid = false;
+  };
+  // need_gm is false when the caller only uses i (the Ceff update).
+  DrvrIv driverCurrent(size_t drvr_idx,
+                       double time,
+                       double v,
+                       bool need_gm);
+  // u_ is the Norton constant I(V*) - gm*V*.
+  // Returns true when any driver conductance is nonzero, so the step is
+  // repeated at the solved voltage.
+  bool linearizeDrivers(double time,
+                        const Eigen::VectorXd &v_lin);
+  // Factor G + c*C once per c. Driver gm is a rank-1 update solved with
+  // the Sherman-Morrison-Woodbury formula, so the march does not refactor.
+  void ensureMarch(const MatrixSd &G,
+                   const MatrixSd &C,
+                   const Eigen::MatrixXd &x_to_v,
+                   double c_coeff,
+                   size_t order);
+  void formMarchHistory(const MatrixSd &C,
+                        const Eigen::VectorXd &x_prev1,
+                        const Eigen::VectorXd &x_prev2,
+                        double c_coeff,
+                        bool bdf2);
+  void solveMarch(Eigen::VectorXd &x);
+  void integrateStep(const MatrixSd &G,
+                     const MatrixSd &C,
+                     const Eigen::MatrixXd &B,
+                     const Eigen::MatrixXd &x_to_v,
+                     double time,
+                     double c_coeff,
+                     bool bdf2,
+                     const Eigen::VectorXd &x_prev1,
+                     const Eigen::VectorXd &x_prev2,
+                     Eigen::VectorXd &x);
+  void updateCeffIdrvr(double time);
+  void findDriverNodeCaps();
+  float holdResistanceBefore(const ArcDcalcArg &dcalc_arg);
+  float holdResistanceAfter(OutputWaveforms *output_waveform);
   void initSim();
   void findLoads();
   void findNodeCount();
@@ -148,6 +211,7 @@ protected:
   float pinCapacitance(const Pin *pin,
                        const RiseFall *rf,
                        bool includes_pin_caps);
+
   void stampConductance(size_t n1,
                         double g);
   void stampConductance(size_t n1,
@@ -158,11 +222,11 @@ protected:
   void stampCapacitance(size_t n1,
                         size_t n2,
                         double cap);
-  void setPortCurrents();
   void measureThresholds(double time);
   double voltage(const Pin *pin);
   double voltage(size_t node_idx);
-  double voltagePrev(size_t node_idx);
+  double voltagePrev1(size_t node_idx);
+  double voltagePrev2(size_t node_idx);
   bool loadWaveformsFinished();
   ArcDcalcResultSeq dcalcResults();
 
@@ -191,6 +255,7 @@ protected:
   void reportVector(std::vector<double> &matrix);
 
   ArcDcalcArgSeq *dcalc_args_{nullptr};
+  ArcDcalcArg *drvr_arg_;
   size_t drvr_count_;
   float load_cap_;
   const Scene *scene_{nullptr};
@@ -219,8 +284,11 @@ protected:
   Eigen::VectorXd x_init_;
   Eigen::VectorXd u_;
 
-  // Prima reduced MNA eqns
-  size_t prima_order_{3};
+  static constexpr size_t prima_gate_order_default_{3};
+  // Prima reduced MNA eqn order per gate.
+  size_t prima_gate_order_{prima_gate_order_default_};
+  // Prima reduced MNA eqn order.
+  size_t prima_order_;
   Eigen::MatrixXd Vq_;
   MatrixSd Gq_;
   MatrixSd Cq_;
@@ -229,23 +297,58 @@ protected:
 
   // Node voltages.
   Eigen::VectorXd v_;                  // voltage[node_idx]
-  Eigen::VectorXd v_prev_;
+  Eigen::VectorXd v_prev1_;
+  Eigen::VectorXd v_prev2_;
 
   // Indexed by driver index.
   std::vector<double> ceff_;
+  // Grounded capacitance on the driver node. Floor for the Ceff update.
+  std::vector<double> drvr_node_cap_;
   // Ceff at Vth
   std::vector<double> ceff_vth_;
   std::vector<double> drvr_current_;
+  std::vector<DrvrIv> drvr_iv_;
+  std::vector<size_t> drvr_node_idx_;
+  std::vector<double> waveform_begin_;
+  std::vector<double> waveform_end_;
 
+  double time_begin_;
+  double time_end_;
   double time_step_;
   double time_step_prev_;
 
+  // Time-march factorization of A0 = G + c*C. Rebuilt when c changes
+  // (backward Euler, then BDF2). Driver gm is applied in solveMarch.
+  // Reduced order is 3 per driver. Above this, factor A0 once and apply
+  // gm with Sherman-Morrison-Woodbury. At or below it, stamp gm into a
+  // stack copy of A0 and factor that; a sparse refactor per Newton step
+  // is what made stiff nets slow.
+  static constexpr size_t stack_march_limit_ = 16;
+  static constexpr size_t dense_march_limit_ = 128;
+  // Column-major G+c*C and C for orders that factor on the stack.
+  std::array<double, stack_march_limit_ * stack_march_limit_> march_a0_s_{};
+  std::array<double, stack_march_limit_ * stack_march_limit_> march_c_s_{};
+  bool march_ready_ = false;
+  bool march_dense_ = true;
+  double march_c_coeff_ = 0.0;
+  size_t march_order_ = 0;
+  Eigen::MatrixXd march_C_;
+  Eigen::MatrixXd march_a0_;
+  Eigen::PartialPivLU<Eigen::MatrixXd> march_lu_;
+  Eigen::SparseLU<MatrixSd> march_solver_;
+  // Column i is the reduced-basis row of driver i, and A0^{-1} times that.
+  Eigen::MatrixXd march_w_;
+  Eigen::MatrixXd march_p_;
+  Eigen::VectorXd march_rhs_;
+  Eigen::VectorXd march_hist_;
+  Eigen::VectorXd march_dx_;
+  Eigen::VectorXd march_z_;
+  Eigen::VectorXd march_v_lin_;
+  Eigen::MatrixXd march_m_;
+  Eigen::VectorXd march_alpha_;
+  std::vector<size_t> march_active_;
+
   // Waveform recording.
-  bool make_waveforms_{false};
-  const Pin *waveform_drvr_pin_{nullptr};
-  const Pin *waveform_load_pin_{nullptr};
-  FloatSeq drvr_voltages_;
-  FloatSeq load_voltages_;
   WatchPinValuesMap watch_pin_values_;
   FloatSeq times_;
 
@@ -258,6 +361,8 @@ protected:
   static constexpr size_t threshold_vth = 1;
   static constexpr size_t threshold_vh = 2;
   static constexpr size_t measure_threshold_count_ = 3;
+  // Crossing time recorded when a threshold is not reached.
+  static constexpr double unset_value_ = std::numeric_limits<double>::quiet_NaN();
   using ThresholdTimes = std::array<double, measure_threshold_count_>;
   // Vl Vth Vh
   ThresholdTimes measure_thresholds_;
@@ -267,8 +372,8 @@ protected:
   // Delay calculator to use when ccs waveforms are missing from liberty.
   ArcDelayCalc *table_dcalc_;
 
-  const char *failure_reason_;
-  ArcDcalcArg *failure_arg_;
+  std::string failure_reason_;
+  ArcDcalcArg *failure_arg_{nullptr};
 
   using ArcDelayCalc::reduceParasitic;
 };

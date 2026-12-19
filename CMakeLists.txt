@@ -24,12 +24,12 @@
 
 cmake_minimum_required (VERSION 3.16)
 
-project(STA VERSION 3.1.0
+project(STA VERSION 3.2.0
   LANGUAGES CXX
 )
 
 option(CUDD_DIR "CUDD BDD package directory")
-option(USE_TCL_READLINE "Use TCL readline package" ON)
+option(USE_TCL_READLINE "Use TCL readline package" OFF)
 option(ENABLE_TSAN "Compile with thread santizer enabled" OFF)
 option(ENABLE_ASAN "Compile with address santizer enabled" OFF)
 
@@ -88,6 +88,7 @@ set(STA_SOURCE
   dcalc/DelayNormal.cc
   dcalc/DelayScalar.cc
   dcalc/DelaySkewNormal.cc
+  dcalc/DelayNoise.cc
   dcalc/DmpCeff.cc
   dcalc/DmpDelayCalc.cc
   dcalc/FindRoot.cc
@@ -97,19 +98,19 @@ set(STA_SOURCE
   dcalc/ParallelDelayCalc.cc
   dcalc/PrimaDelayCalc.cc
   dcalc/UnitDelayCalc.cc
-  
+
   graph/Graph.cc
   graph/GraphCmp.cc
   
   liberty/EquivCells.cc
   liberty/FuncExpr.cc
-  liberty/GeneratedClock.cc
   liberty/InternalPower.cc
   liberty/LeakagePower.cc
   liberty/LibDbReader.cc
   liberty/LibDbWriter.cc
   liberty/Liberty.cc
   liberty/LibertyBuilder.cc
+  liberty/LibertyGenClk.cc
   liberty/LibExprReader.cc
   liberty/LibertyParser.cc
   liberty/LibertyReader.cc
@@ -216,7 +217,12 @@ set(STA_SOURCE
   search/WorstSlack.cc
   search/WriteInstanceSdc.cc
 
+  spice/Gnuplot.cc
+  spice/PathStages.cc
+  spice/WriteGateGnuplot.cc
+  spice/WriteGateSpice.cc
   spice/WritePathSpice.cc
+  spice/WritePathGnuplot.cc
   spice/WriteSpice.cc
   spice/Xyce.cc
 
@@ -273,6 +279,7 @@ set(STA_TCL_FILES
   tcl/Sta.tcl
   tcl/Splash.tcl
   dcalc/DelayCalc.tcl
+  dcalc/DelayNoise.tcl
   graph/Graph.tcl
   liberty/Liberty.tcl
   network/Link.tcl
@@ -389,11 +396,11 @@ set(TCL_READLINE 0)
 # check for tclReadline
 if (USE_TCL_READLINE)
   set(TCL_READLINE_POSSIBLE_NAMES
-    tclreadline-2.1.0
-    tclreadline-2.3.2
-    tclreadline-2.3.6
-    tclreadline-2.3.7
     tclreadline-2.3.8
+    tclreadline-2.3.7
+    tclreadline-2.3.6
+    tclreadline-2.3.2
+    tclreadline-2.1.0
     )
   find_library(TCL_READLINE_LIBRARY
     NAMES tclreadline ${TCL_READLINE_POSSIBLE_NAMES}
@@ -494,6 +501,7 @@ set_property(SOURCE ${STA_SWIG_FILE}
 
 set(SWIG_FILES
   ${STA_HOME}/dcalc/DelayCalc.i
+  ${STA_HOME}/dcalc/DelayNoise.i
   ${STA_HOME}/graph/Graph.i
   ${STA_HOME}/liberty/Liberty.i
   ${STA_HOME}/network/Network.i

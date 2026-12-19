@@ -103,6 +103,12 @@ Clock::setMasterClk(Clock *master)
 }
 
 void
+Clock::setSrcPin(Pin *src_pin)
+{
+  src_pin_ = src_pin;
+}
+
+void
 Clock::makeClkEdges()
 {
   for (const RiseFall *rf : RiseFall::range()) {
@@ -391,12 +397,12 @@ Clock::generateEdgesClk(const Clock *src_clk)
   const size_t num_edges = edges_.size();
   if (num_edges < 3) {
     Sta::sta()->report()->warn(244,
-      "clock %s edges size must be at least 3.", name_);
+      "clock {} edges size must be at least 3.", name_);
     return;
   }
   if (num_edges % 2 == 0) {
-    Sta::sta()->report()->warn(244,
-      "clock %s edges size must be odd.", name_);
+    Sta::sta()->report()->warn(245,
+      "clock {} edges size must be odd.", name_);
     return;
   }
 
@@ -433,8 +439,8 @@ isPowerOfTwo(int i)
 const RiseFall *
 Clock::masterClkEdgeTr(const RiseFall *rf) const
 {
-  int edge_index = (rf == RiseFall::rise()) ? 0 : 1;
-  if (static_cast<int>(edges_.size()) <= edge_index)
+  size_t edge_index = (rf == RiseFall::rise()) ? 0 : 1;
+  if (edges_.size() <= edge_index)
     return rf;
   return (edges_[edge_index] - 1) % 2
     ? RiseFall::fall()
@@ -451,12 +457,9 @@ Clock::srcPinVertices(VertexSet &src_vertices,
     PinSet leaf_pins(network);
     findLeafDriverPins(src_pin_, network, &leaf_pins);
     for (const Pin *pin : leaf_pins) {
-      Vertex *vertex, *bidirect_drvr_vertex;
-      graph->pinVertices(pin, vertex, bidirect_drvr_vertex);
-      if (vertex)
+      graph->verticesApply(pin, [&src_vertices] (Vertex *vertex) {
         src_vertices.insert(vertex);
-      if (bidirect_drvr_vertex)
-        src_vertices.insert(bidirect_drvr_vertex);
+      });
     }
   }
   else {
@@ -593,7 +596,7 @@ InterClockUncertainty::setUncertainty(const RiseFallBoth *src_rf,
                                       const SetupHoldAll *setup_hold,
                                       float uncertainty)
 {
-  for (auto src_rf_index : src_rf->rangeIndex())
+  for (size_t src_rf_index : src_rf->rangeIndex())
     uncertainties_[src_rf_index].setValue(tgt_rf, setup_hold, uncertainty);
 }
 
@@ -602,7 +605,7 @@ InterClockUncertainty::removeUncertainty(const RiseFallBoth *src_rf,
                                          const RiseFallBoth *tgt_rf,
                                          const SetupHoldAll *setup_hold)
 {
-  for (auto src_rf_index : src_rf->rangeIndex())
+  for (size_t src_rf_index : src_rf->rangeIndex())
     uncertainties_[src_rf_index].removeValue(tgt_rf, setup_hold);
 }
 

@@ -54,6 +54,7 @@ public:
              bool keep_coupling_caps,
              float coupling_cap_factor,
              bool reduce,
+             bool replace,
              const Scene *scene,
              const MinMaxAll *min_max,
              Parasitics *parasitics,
@@ -105,7 +106,7 @@ public:
                     std::string_view node_name1,
                     std::string_view node_name2,
                     SpefTriple *res);
-  PortDirection *portDirection(std::string_view spef_dir);
+  const PortDirection *portDirection(std::string_view spef_dir);
   int warnLine() const;
   template <typename... Args>
   void warn(int id,
@@ -123,6 +124,7 @@ private:
   Instance *findInstanceRelative(std::string_view name);
   ParasiticNode *findParasiticNode(std::string_view name,
                                    bool local_only);
+  const Net *dspefNet(const Net *net);
 
   std::string_view filename_;
   SpefScanner *scanner_;
@@ -131,6 +133,7 @@ private:
   bool keep_coupling_caps_;
   bool coupling_cap_factor_;
   bool reduce_;
+  bool replace_;
   const Scene *scene_;
   const MinMaxAll *min_max_;
   // Normally no need to keep device names.
@@ -154,7 +157,7 @@ private:
 class SpefTriple
 {
 public:
-  SpefTriple(float value);
+  explicit SpefTriple(float value);
   SpefTriple(float value1,
              float value2,
              float value3);

@@ -87,17 +87,13 @@ public:
 
   // Edge cond (liberty "when") function is disabled (evals to zero).
   bool isDisabledCond(Edge *edge,
-                      const Instance *inst,
-                      const Pin *from_pin,
-                      const Pin *to_pin);
+                      const Instance *inst);
   // isDisabledCond but also return the cond expression that causes
   // the disable.  This can differ from the edge cond expression
   // when the default timing edge is disabled by another edge between
   // the same pins that is enabled.
   void isDisabledCond(Edge *edge,
                       const Instance *inst,
-                      const Pin *from_pin,
-                      const Pin *to_pin,
                       // Return values.
                       bool &is_disabled,
                       FuncExpr *&disable_cond);
@@ -159,6 +155,12 @@ protected:
                          Vertex *vertex);
   
   void removePropagatedValue(const Pin *pin);
+  // Clock gates count a test pin only when it has a driver or a constant
+  // (clockGateOutValue), so removing a driver can change the gated clock
+  // without changing the test pin value. Clear the values of the clock gate
+  // test pins on drvr_pin's net so they are found again from the remaining
+  // drivers. Adding a driver is handled by propagateFromInvalidDrvrsToLoads.
+  void invalidateClockGateTestLoads(const Pin *drvr_pin);
   void propagateFromInvalidDrvrsToLoads();
   void propagateToInvalidLoads();
   void propagateDrvrToLoad(const Pin *drvr_pin,

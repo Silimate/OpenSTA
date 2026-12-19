@@ -29,6 +29,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <string>
+#include <string_view>
 
 #include "Error.hh"
 #include "Format.hh"
@@ -37,7 +38,7 @@
 #include "Transition.hh"
 #include "Units.hh"
 #include "FuncExpr.hh"
-#include "GeneratedClock.hh"
+#include "LibertyGenClk.hh"
 #include "Sequential.hh"
 #include "PortDirection.hh"
 #include "Liberty.hh"
@@ -67,7 +68,7 @@ protected:
   void writeCells();
   void writeCell(const LibertyCell *cell);
   void writeLatch(const Sequential &seq);
-  void writeGeneratedClock(const GeneratedClock *gen_clk);
+  void writeGeneratedClock(const LibertyGenClk *gen_clk);
   void writePort(const LibertyPort *port);
   void writePwrGndPort(const LibertyPort *port);
   void writeBusPort(const LibertyPort *port);
@@ -102,7 +103,8 @@ protected:
   const Unit *cap_unit_;
 };
 
-std::string
+
+static std::string
 portStaToLiberty(std::string_view sta_name)
 {
   std::string liberty_name;
@@ -440,11 +442,14 @@ LibertyWriter::writeCell(const LibertyCell *cell)
   const std::string &user_function_class = cell->userFunctionClass();
   if (!user_function_class.empty())
     sta::print(stream_, "    user_function_class : \"{}\";\n", user_function_class);
+  const std::string &retention_cell = cell->retentionCell();
+  if (!retention_cell.empty())
+    sta::print(stream_, "    retention_cell : \"{}\";\n", retention_cell);
   for (const Sequential &seq : cell->sequentials()) {
     if (seq.isLatch())
       writeLatch(seq);
   }
-  for (const GeneratedClock *gen_clk : cell->generatedClocks())
+  for (const LibertyGenClk *gen_clk : cell->libertyGenClks())
     writeGeneratedClock(gen_clk);
 
   LibertyCellPortIterator port_iter(cell);
@@ -498,7 +503,7 @@ LibertyWriter::writeLatch(const Sequential &seq)
 }
 
 void
-LibertyWriter::writeGeneratedClock(const GeneratedClock *gen_clk)
+LibertyWriter::writeGeneratedClock(const LibertyGenClk *gen_clk)
 {
   sta::print(stream_, "    generated_clock (\"{}\") {{\n", gen_clk->name());
   sta::print(stream_, "      clock_pin : \"{}\";\n",
@@ -569,12 +574,12 @@ LibertyWriter::writePortAttrs(const LibertyPort *port)
     if (tristate_enable->op() == FuncExpr::Op::not_) {
       FuncExpr *three_state = tristate_enable->left();
       sta::print(stream_, "      three_state : \"{}\";\n",
-                 portStaToLiberty(three_state->to_string().c_str()));
+                 portStaToLiberty(three_state->to_string()));
     }
     else {
       FuncExpr *three_state = tristate_enable->copy()->invert();
       sta::print(stream_, "      three_state : \"{}\";\n",
-                 portStaToLiberty(three_state->to_string().c_str()));
+                 portStaToLiberty(three_state->to_string()));
       delete three_state;
     }
   }

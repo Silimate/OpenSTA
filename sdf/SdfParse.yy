@@ -109,7 +109,7 @@ header:
 |	header header_stmt
 ;
 
-// technically the ordering of these statements is fixed by the spec
+// Technically the ordering of these statements is fixed by the spec.
 header_stmt:
 	'(' SDFVERSION QSTRING ')'
 |	'(' DESIGN QSTRING ')'
@@ -185,6 +185,7 @@ deltype:
 |	'(' INCREMENTAL
 	{ reader->setInIncremental(true); }
 	del_defs ')'
+	{ reader->setInIncremental(false); }
 ;
 
 del_defs:
