@@ -381,7 +381,7 @@ DbLibertyReader::readPortAttrs(LibertyPort *lib_port)
   std::string_view dir_name = reader_.strings()->string(rec.direction);
   if (!dir_name.empty()) {
     std::string dir(dir_name);
-    PortDirection *direction = PortDirection::find(dir.c_str());
+    const PortDirection *direction = PortDirection::find(dir.c_str());
     if (direction)
       lib_port->setDirection(direction);
   }
@@ -1027,7 +1027,7 @@ DbNetworkReader::readPort(Cell *cell)
   // Not getCstring: it hands back null for the empty string, and the lookup
   // below reads it as a C string.
   std::string dir_name(reader_.getStr());
-  PortDirection *dir = dbCheck(PortDirection::find(dir_name.c_str()),
+  const PortDirection *dir = dbCheck(PortDirection::find(dir_name.c_str()),
                                "network port direction");
 
   Port *port = nullptr;

@@ -104,6 +104,8 @@ pin	is_fall_edge_triggered
 pin	clocks
 pin	clock_domains
 pin	activity
+pin	arrival_max
+pin	arrival_min
 pin	arrival_max_rise
 pin	arrival_max_fall
 pin	arrival_min_rise

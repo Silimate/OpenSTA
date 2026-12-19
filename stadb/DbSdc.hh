@@ -100,6 +100,8 @@ enum class DbSdcKind : uint8_t {
   max_area,
   max_dynamic_power,
   max_leakage_power,
+  annotated_slew,
+  annotated_delay,
 };
 
 void writeStaDbSdc(DbWriter &writer, Sta *sta);

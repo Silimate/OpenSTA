@@ -208,10 +208,7 @@ DbGraphWriter::writeVertices()
       flags |= db_vertex_has_sim_value;
     writer_.putU8(flags);
     writer_.putI32(vertex->level());
-    for (const MinMax *min_max : MinMax::range()) {
-      for (const RiseFall *rf : RiseFall::range())
-        writer_.putBool(vertex->slewAnnotated(rf, min_max));
-    }
+    writer_.putBool(vertex->slewAnnotated());
     for (size_t i = 0; i < slew_count; i++)
       writer_.putF32(delayAsFloat(graph_->slew(vertex, i)));
   }
@@ -453,12 +450,8 @@ DbGraphReader::readVertices()
     vertex->setHasDownstreamClkPin(flags & db_vertex_downstream_clk_pin);
     vertex->setHasSimValue(flags & db_vertex_has_sim_value);
     vertex->setLevel(reader_.getI32());
-    for (const MinMax *min_max : MinMax::range()) {
-      for (const RiseFall *rf : RiseFall::range()) {
-        if (reader_.getBool())
-          vertex->setSlewAnnotated(true, rf, min_max->index());
-      }
-    }
+    if (reader_.getBool())
+      vertex->setSlewAnnotated(true);
     for (size_t slew_index = 0; slew_index < slew_count; slew_index++) {
       const RiseFall *rf = RiseFall::find(static_cast<int>(slew_index
                                                            % RiseFall::index_count));

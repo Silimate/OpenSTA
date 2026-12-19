@@ -103,8 +103,8 @@ private:
 class LibertyAttrValue
 {
 public:
-  LibertyAttrValue(float value);
-  LibertyAttrValue(std::string &&value);
+  explicit LibertyAttrValue(float value);
+  explicit LibertyAttrValue(std::string &&value);
   bool isString() const;
   bool isFloat() const;
   std::pair<float, bool> floatValue() const;
@@ -113,7 +113,7 @@ public:
 
 private:
   bool is_string_;
-  float float_value_;
+  float float_value_{0};
   std::string string_value_;
 };
 

@@ -1,8 +1,12 @@
 sdc clocks matches: 1
+sdc assigned timing matches: 1
 sdc create_clock matches: 1
 sdc create_generated_clock matches: 1
 sdc current_design matches: 1
 sdc group_path matches: 1
+sdc set_assigned_check matches: 1
+sdc set_assigned_delay matches: 1
+sdc set_assigned_transition matches: 1
 sdc set_case_analysis matches: 1
 sdc set_clock_groups matches: 1
 sdc set_clock_latency matches: 1

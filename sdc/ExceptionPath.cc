@@ -335,7 +335,7 @@ ExceptionPath::fromThruToString(const Network *network) const
           str += " &&";
         str += " {";
         str += thru->to_string(network);
-        str += "}";
+        str += '}';
         first_thru = false;
       }
     }
@@ -461,20 +461,6 @@ thrusIntersectPts(ExceptionThruSeq *thrus1,
       return false;
   }
   return true;
-}
-
-void
-ExceptionPath::deleteInstance(const Instance *inst,
-                              const Network *network)
-{
-  if (from_)
-    from_->deleteInstance(inst, network);
-  if (thrus_) {
-    for (ExceptionThru *thru : *thrus_)
-      thru->deleteInstance(inst, network);
-  }
-  if (to_)
-    to_->deleteInstance(inst, network);
 }
 
 ////////////////////////////////////////////////////////////////
@@ -786,7 +772,7 @@ std::string
 MultiCyclePath::to_string(const Network *network) const
 {
   return sta::format("Multicycle {} {}{}",
-                     (use_end_clk_) ? "-end" : "-start",
+                     use_end_clk_ ? "-end" : "-start",
                      path_multiplier_,
                      fromThruToString(network));
 }
@@ -963,6 +949,18 @@ size_t
 ExceptionPt::hash() const
 {
   return hash_;
+}
+
+void
+ExceptionPt::replacePin(const Pin *pin,
+                        const Pin *to_pin,
+                        Network *network)
+{
+  PinSet *pts_pins = pins();
+  if (pts_pins && pts_pins->contains(pin)) {
+    deletePinBefore(pin, network);
+    addPin(to_pin, network);
+  }
 }
 
 ExceptionFromTo::ExceptionFromTo(PinSet *pins,
@@ -1240,7 +1238,7 @@ std::string
 ExceptionFromTo::to_string(const Network *network) const
 {
   std::string str;
-  str += " ";
+  str += ' ';
   str += cmdKeyword();
   str += " {";
 
@@ -1285,7 +1283,7 @@ ExceptionFromTo::to_string(const Network *network) const
   if (obj_count == to_string_max_objects_)
     str += ", ...";
 
-  str += "}";
+  str += '}';
 
   return str;
 }
@@ -1604,21 +1602,19 @@ ExceptionThru::deletePinEdges(const Pin *pin,
                               Network *network)
 {
   // Incrementally delete only edges through (hier) or from/to (leaf) the pin.
-  if (edges_ && network->net(pin)) {
+  if (edges_ && (network->net(pin) || !network->isHierarchical(pin))) {
     if (network->isHierarchical(pin)) {
       // Use driver lookup to minimize potentially expensive calls to
       // deletePinPairsThruHierPin.
       PinSet *drvrs = network->drivers(pin);
-      if (drvrs) {
+      if (drvrs && edges_) {
         // Some edges originating at drvrs may not actually go through pin, so
         // still must use deletePinPairsThruHierPin to identify specific edges.
-        if (edges_) {
-          for (const EdgePins &edge_pins : *edges_) {
-            const Pin *p_first = edge_pins.first;
-            if (drvrs->contains(p_first)) {
-              deletePinPairsThruHierPin(pin, network, edges_);
-              break;
-            }
+        for (const EdgePins &edge_pins : *edges_) {
+          const Pin *p_first = edge_pins.first;
+          if (drvrs->contains(p_first)) {
+            deletePinPairsThruHierPin(pin, network, edges_);
+            break;
           }
         }
       }
@@ -1720,8 +1716,9 @@ ExceptionThru::~ExceptionThru()
     delete pins_;
     delete nets_;
     delete insts_;
-    delete edges_;
   }
+  // The thru always makes its own edges.
+  delete edges_;
 }
 
 std::string
@@ -1905,6 +1902,41 @@ ExceptionThru::deleteInstance(const Instance *inst,
       hash_ -= network->id(inst) * hash_inst;
     }
   }
+}
+
+void
+ExceptionThru::replacePin(const Pin *pin,
+                          const Pin *to_pin,
+                          Network *network)
+{
+  if (pins_ && pins_->contains(pin)) {
+    ExceptionPt::replacePin(pin, to_pin, network);
+    // Edges thru hierarchical pins.
+    makePinEdges(to_pin, network);
+  }
+}
+
+void
+ExceptionThru::replaceNet(const Net *net,
+                          const Net *to_net,
+                          const Network *network)
+{
+  if (nets_ && nets_->contains(net)) {
+    deleteNet(net, network);
+    if (to_net)
+      addNet(to_net, network);
+    remakeEdges(network);
+  }
+}
+
+// Edges are derived from the pins, nets and instances, so remake them
+// when one is removed.
+void
+ExceptionThru::remakeEdges(const Network *network)
+{
+  if (edges_)
+    edges_->clear();
+  makeAllEdges(network);
 }
 
 void

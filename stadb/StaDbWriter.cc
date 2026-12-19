@@ -596,7 +596,7 @@ void
 DbLibertyWriter::writePortAttrs(const LibertyPort *port)
 {
   DbPortRec rec;
-  PortDirection *dir = port->direction();
+  const PortDirection *dir = port->direction();
   rec.direction = writer_.strings()->intern(dir ? dir->name() : "");
   rec.pwr_gnd_type = static_cast<uint8_t>(port->pwrGndType());
   rec.voltage_name = writer_.strings()->intern(port->voltageName());

@@ -1375,20 +1375,24 @@ LibertyReader::makeBundlePort(LibertyCell *cell,
     debugPrint(debug_, "liberty", 1, " bundle {}", bundle_name);
     
     const LibertyComplexAttr *member_attr = bundle_group->findComplexAttr("members");
-    ConcretePortSeq *members = new ConcretePortSeq;
-    for (const LibertyAttrValue *member_value : member_attr->values()) {
-      if (member_value->isString()) {
-        const std::string &member_name = member_value->stringValue();
-        LibertyPort *member = cell->findLibertyPort(member_name);
-        if (member == nullptr)
-          member = makePort(cell, member_name);
-        members->push_back(member);
+    if (member_attr) {
+      ConcretePortSeq *members = new ConcretePortSeq;
+      for (const LibertyAttrValue *member_value : member_attr->values()) {
+        if (member_value->isString()) {
+          const std::string &member_name = member_value->stringValue();
+          LibertyPort *member = cell->findLibertyPort(member_name);
+          if (member == nullptr)
+            member = makePort(cell, member_name);
+          members->push_back(member);
+        }
       }
+      LibertyPort *bundle_port = builder_.makeBundlePort(cell, bundle_name, members);
+      port_group_map[bundle_group].push_back(bundle_port);
+      // Make ports for pin groups inside the bundle group.
+      makeBundlePinPorts(cell, bundle_group, port_group_map);
     }
-    LibertyPort *bundle_port = builder_.makeBundlePort(cell, bundle_name, members);
-    port_group_map[bundle_group].push_back(bundle_port);
-    // Make ports for pin groups inside the bundle group.
-    makeBundlePinPorts(cell, bundle_group, port_group_map);
+    else
+      warn(1315, bundle_group, "bundle {} missing members.", bundle_name);
   }
   else
     warn(1313, bundle_group, "bundle missing name.");
@@ -1426,7 +1430,7 @@ LibertyReader::makePgPinPort(LibertyCell *cell,
     const std::string &type_name = pg_pin_group->findAttrString("pg_type");
     if (!type_name.empty()) {
       PwrGndType type = findPwrGndType(type_name);
-      PortDirection *dir = PortDirection::unknown();
+      const PortDirection *dir = PortDirection::unknown();
       switch (type) {
       case PwrGndType::primary_ground:
       case PwrGndType::backup_ground:
@@ -1489,6 +1493,8 @@ LibertyReader::readPortAttributes(LibertyCell *cell,
                    ports, port_group);
   for (LibertyPort *port : ports)
     if (port->isClockGateEnable()) { cell->setHasClkGateEnablePin(); break; }
+  readPortAttrBool("clock_gate_test_pin", &LibertyPort::setIsClockGateTest,
+                   ports, port_group);
   readPortAttrBool("clock_gate_out_pin", &LibertyPort::setIsClockGateOut,
                    ports, port_group);
   readPortAttrBool("is_pll_feedback_pin", &LibertyPort::setIsPllFeedback,
@@ -1698,7 +1704,7 @@ LibertyReader::readPortDir(const LibertyPortSeq &ports,
   if (dir_attr) {
     const std::string &dir = dir_attr->stringValue();
     if (!dir.empty()) {
-      PortDirection *port_dir = PortDirection::unknown();
+      const PortDirection *port_dir = PortDirection::unknown();
       if (dir == "input")
         port_dir = PortDirection::input();
       else if (dir == "output")
@@ -1848,7 +1854,7 @@ LibertyReader::makePortFuncs(LibertyCell *cell,
       FuncExpr *func_expr = parseFunc(func, "function", cell, func_attr->line());
       for (LibertyPort *port : ports) {
         port->setFunction(func_expr);
-        if (func_expr->checkSize(port)) {
+        if (func_expr && func_expr->checkSize(port)) {
           warn(1195, func_attr->line(),
                   "port {} function size does not match port size.",
                   port->name());
@@ -1864,11 +1870,13 @@ LibertyReader::makePortFuncs(LibertyCell *cell,
       FuncExpr *tri_disable_expr = parseFunc(tri_disable,
                                              "three_state", cell,
                                              tri_attr->line());
-      FuncExpr *tri_enable_expr = tri_disable_expr->invert();
-      for (LibertyPort *port : ports) {
-        port->setTristateEnable(tri_enable_expr);
-        if (port->direction() == PortDirection::output())
-          port->setDirection(PortDirection::tristate());
+      if (tri_disable_expr) {
+        FuncExpr *tri_enable_expr = tri_disable_expr->invert();
+        for (LibertyPort *port : ports) {
+          port->setTristateEnable(tri_enable_expr);
+          if (port->direction() == PortDirection::output())
+            port->setDirection(PortDirection::tristate());
+        }
       }
     }
   }
@@ -2170,13 +2178,14 @@ LibertyReader::makeTimingArcs(LibertyCell *cell,
                          timing_attrs, timing_group);
         }
       }
-      else if (!(timing_type == TimingType::min_pulse_width
-                 || timing_type == TimingType::minimum_period
-                 || timing_type == TimingType::min_clock_tree_path
-                 || timing_type == TimingType::max_clock_tree_path))
-        warn(1243, timing_group, "timing group missing related_pin/related_bus_pin.");
-      else
+      // No related_pin/port required.
+      else if (timing_type == TimingType::min_pulse_width
+               || timing_type == TimingType::minimum_period
+               || timing_type == TimingType::min_clock_tree_path
+               || timing_type == TimingType::max_clock_tree_path)
         makeTimingArcs(cell, to_port, related_output_port, timing_attrs);
+      else
+        warn(1243, timing_group, "timing group missing related_pin/related_bus_pin.");
     }
   }
 }
@@ -2860,8 +2869,8 @@ LibertyReader::makeTimingArcs(LibertyCell *cell,
   PortNameBitIterator from_port_iter(cell, from_port_name, this, timing_line);
   if (from_port_iter.size() == 1 && !to_port->hasMembers()) {
     // one -> one
-    if (from_port_iter.PortNameBitIterator::hasNext()) {
-      LibertyPort *from_port = from_port_iter.PortNameBitIterator::next();
+    if (from_port_iter.hasNext()) {
+      LibertyPort *from_port = from_port_iter.next();
       if (from_port->direction()->isOutput())
         warn(1212, timing_line, "timing group from output port.");
       builder_.makeTimingArcs(cell, from_port, to_port, related_out_port,
@@ -2870,8 +2879,8 @@ LibertyReader::makeTimingArcs(LibertyCell *cell,
   }
   else if (from_port_iter.size() > 1 && !to_port->hasMembers()) {
     // bus -> one
-    while (from_port_iter.PortNameBitIterator::hasNext()) {
-      LibertyPort *from_port = from_port_iter.PortNameBitIterator::next();
+    while (from_port_iter.hasNext()) {
+      LibertyPort *from_port = from_port_iter.next();
       if (from_port->direction()->isOutput())
         warn(1213, timing_line, "timing group from output port.");
       builder_.makeTimingArcs(cell, from_port, to_port, related_out_port,
@@ -2880,8 +2889,8 @@ LibertyReader::makeTimingArcs(LibertyCell *cell,
   }
   else if (from_port_iter.size() == 1 && to_port->hasMembers()) {
     // one -> bus
-    if (from_port_iter.PortNameBitIterator::hasNext()) {
-      LibertyPort *from_port = from_port_iter.PortNameBitIterator::next();
+    if (from_port_iter.hasNext()) {
+      LibertyPort *from_port = from_port_iter.next();
       if (from_port->direction()->isOutput())
         warn(1214, timing_line, "timing group from output port.");
       LibertyPortMemberIterator bit_iter(to_port);
@@ -2898,35 +2907,37 @@ LibertyReader::makeTimingArcs(LibertyCell *cell,
       int from_size = from_port_iter.size();
       int to_size = to_port->size();
       LibertyPortMemberIterator to_port_iter(to_port);
-      // warn about different sizes
-      if (from_size != to_size)
-        warn(1216, timing_line,
-                "timing port {} and related port {} are different sizes.",
-                from_port_name,
-                to_port->name());
-      // align to/from iterators for one-to-one mapping
-      while (from_size > to_size) {
-        from_size--;
-        from_port_iter.PortNameBitIterator::next();
-      }
-      while (to_size > from_size) {
-        to_size--;
-        to_port_iter.next();
-      }
-      // make timing arcs
-      while (from_port_iter.PortNameBitIterator::hasNext() && to_port_iter.hasNext()) {
-        LibertyPort *from_port_bit = from_port_iter.PortNameBitIterator::next();
-        LibertyPort *to_port_bit = to_port_iter.next();
-        if (from_port_bit->direction()->isOutput())
-          warn(1215, timing_line, "timing group from output port.");
-        builder_.makeTimingArcs(cell, from_port_bit, to_port_bit,
-                                related_out_port, timing_attrs);
+      if (to_port_iter.hasNext()) {
+        // warn about different sizes
+        if (from_size != to_size)
+          warn(1216, timing_line,
+               "timing port {} and related port {} are different sizes.",
+               from_port_name,
+               to_port->name());
+        // align to/from iterators for one-to-one mapping
+        while (from_size > to_size) {
+          from_size--;
+          from_port_iter.next();
+        }
+        while (to_size > from_size) {
+          to_size--;
+          to_port_iter.next();
+        }
+        // make timing arcs
+        while (from_port_iter.hasNext() && to_port_iter.hasNext()) {
+          LibertyPort *from_port_bit = from_port_iter.next();
+          LibertyPort *to_port_bit = to_port_iter.next();
+          if (from_port_bit->direction()->isOutput())
+            warn(1215, timing_line, "timing group from output port.");
+          builder_.makeTimingArcs(cell, from_port_bit, to_port_bit,
+                                  related_out_port, timing_attrs);
+        }
       }
     }
     else {
       // cross product
-      while (from_port_iter.PortNameBitIterator::hasNext()) {
-        LibertyPort *from_port_bit = from_port_iter.PortNameBitIterator::next();
+      while (from_port_iter.hasNext()) {
+        LibertyPort *from_port_bit = from_port_iter.next();
         LibertyPortMemberIterator to_port_iter(to_port);
         while (to_port_iter.hasNext()) {
           LibertyPort *to_port_bit = to_port_iter.next();
@@ -2984,81 +2995,74 @@ void
 LibertyReader::readGeneratedClocks(LibertyCell *cell,
                                    const LibertyGroup *cell_group)
 {
-  auto &gen_clk_groups = cell_group->findSubgroups("generated_clock");
-  for (const LibertyGroup *gen_clk_group : gen_clk_groups) {
-    if (!gen_clk_group->hasFirstParam()) {
-      warn(1344, gen_clk_group, "generated_clock missing name.");
-      continue;
-    }
-    const std::string &name = gen_clk_group->firstParam();
+  for (const LibertyGroup *gen_clk_group : cell_group->findSubgroups("generated_clock"))
+    readGeneratedClock(cell, gen_clk_group);
+}
+
+void
+LibertyReader::readGeneratedClock(LibertyCell *cell,
+                                  const LibertyGroup *gen_clk_group)
+{
+  if (gen_clk_group->hasFirstParam()) {
     std::string clock_pin = gen_clk_group->findAttrString("clock_pin");
     trim(clock_pin);
-    if (clock_pin.empty()) {
+    if (!clock_pin.empty()) {
+      const std::string &name = gen_clk_group->firstParam();
+      std::string master_pin = gen_clk_group->findAttrString("master_pin");
+      trim(master_pin);
+
+      int divided_by = 1;
+      bool exists;
+      gen_clk_group->findAttrInt("divided_by", divided_by, exists);
+      int multiplied_by = 1;
+      gen_clk_group->findAttrInt("multiplied_by", multiplied_by, exists);
+      float duty_cycle = 0.0f;
+      gen_clk_group->findAttrFloat("duty_cycle", duty_cycle, exists);
+
+      bool invert = false;
+      const LibertySimpleAttr *invert_attr = gen_clk_group->findSimpleAttr("invert");
+      if (invert_attr)
+        getAttrBool(invert_attr, invert, exists);
+
+      IntSeq edges = readGeneratedClockEdges(gen_clk_group);
+      FloatSeq edge_shifts = readGeneratedClockShifts(gen_clk_group);
+      cell->makeLibertyGenClk(name.c_str(),
+                              clock_pin.c_str(),
+                              master_pin.empty() ? nullptr : master_pin.c_str(),
+                              divided_by,
+                              multiplied_by,
+                              duty_cycle,
+                              invert,
+                              edges.empty() ? nullptr : &edges,
+                              edge_shifts.empty() ? nullptr : &edge_shifts);
+    }
+    else
       warn(1345, gen_clk_group, "generated_clock missing clock_pin.");
-      continue;
-    }
-    std::string master_pin = gen_clk_group->findAttrString("master_pin");
-    trim(master_pin);
-
-    int divided_by = 1;
-    bool exists;
-    gen_clk_group->findAttrInt("divided_by", divided_by, exists);
-
-    int multiplied_by = 1;
-    gen_clk_group->findAttrInt("multiplied_by", multiplied_by, exists);
-
-    float duty_cycle = 0.0f;
-    gen_clk_group->findAttrFloat("duty_cycle", duty_cycle, exists);
-
-    bool invert = false;
-    const LibertySimpleAttr *invert_attr = gen_clk_group->findSimpleAttr("invert");
-    if (invert_attr) {
-      bool inv_exists;
-      getAttrBool(invert_attr, invert, inv_exists);
-    }
-
-    IntSeq *edges = nullptr;
-    const LibertyComplexAttr *edges_attr = gen_clk_group->findComplexAttr("edges");
-    if (edges_attr) {
-      edges = new IntSeq;
-      for (const LibertyAttrValue *val : edges_attr->values()) {
-        auto [fv, is_float] = val->floatValue();
-        if (is_float)
-          edges->push_back(static_cast<int>(fv));
-        else {
-          const std::string &s = val->stringValue();
-          if (!s.empty())
-            edges->push_back(static_cast<int>(strtof(s.c_str(), nullptr)));
-        }
-      }
-    }
-
-    FloatSeq *edge_shifts = nullptr;
-    const LibertyComplexAttr *shifts_attr = gen_clk_group->findComplexAttr("shifts");
-    if (shifts_attr) {
-      edge_shifts = new FloatSeq;
-      for (const LibertyAttrValue *val : shifts_attr->values()) {
-        auto [fv, is_float] = val->floatValue();
-        if (is_float)
-          edge_shifts->push_back(fv * time_scale_);
-        else {
-          const std::string &s = val->stringValue();
-          if (!s.empty())
-            edge_shifts->push_back(strtof(s.c_str(), nullptr) * time_scale_);
-        }
-      }
-    }
-
-    cell->makeGeneratedClock(name.c_str(),
-                             clock_pin.c_str(),
-                             master_pin.empty() ? nullptr : master_pin.c_str(),
-                             divided_by,
-                             multiplied_by,
-                             duty_cycle,
-                             invert,
-                             edges,
-                             edge_shifts);
   }
+  else
+    warn(1344, gen_clk_group, "generated_clock missing name.");
+}
+
+IntSeq
+LibertyReader::readGeneratedClockEdges(const LibertyGroup *gen_clk_group)
+{
+  IntSeq edges;
+  const LibertyComplexAttr *edges_attr = gen_clk_group->findComplexAttr("edges");
+  if (edges_attr) {
+    for (float value : readFloatSeq(edges_attr, 1.0F))
+      edges.push_back(static_cast<int>(value));
+  }
+  return edges;
+}
+
+FloatSeq
+LibertyReader::readGeneratedClockShifts(const LibertyGroup *gen_clk_group)
+{
+  FloatSeq edge_shifts;
+  const LibertyComplexAttr *shifts_attr = gen_clk_group->findComplexAttr("shifts");
+  if (shifts_attr)
+    edge_shifts = readFloatSeq(shifts_attr, time_scale_);
+  return edge_shifts;
 }
 
 void
@@ -3456,7 +3460,7 @@ LibertyReader::findPort(LibertyCell *cell,
 float
 LibertyReader::defaultCap(LibertyPort *port)
 {
-  PortDirection *dir = port->direction();
+  const PortDirection *dir = port->direction();
   float cap = 0.0;
   if (dir->isInput())
     cap = library_->defaultInputPinCap();

@@ -530,7 +530,8 @@ MakeTimingModel::findOutputDelays(const RiseFall *input_rf,
       VertexPathIterator path_iter(output_vertex, this);
       while (path_iter.hasNext()) {
         Path *path = path_iter.next();
-        if (search_->matchesFilter(path, nullptr)) {
+        if (search_->matchesFilter(path, nullptr)
+            && scenes_.contains(path->scene(this))) {
           const RiseFall *output_rf = path->transition(sta_);
           const MinMax *min_max = path->minMax(sta_);
           Arrival delay = path->arrival();
@@ -685,7 +686,8 @@ MakeTimingModel::findClkedOutputPaths()
       ClockEdgeDelays clk_delays;
       LibertyPort *output_port = modelPort(output_pin);
       Vertex *output_vertex = graph_->pinLoadVertex(output_pin);
-      VertexPathIterator path_iter(output_vertex, this);
+      // Only the paths of the model's scene.
+      VertexPathIterator path_iter(output_vertex, scene_, nullptr, nullptr, this);
       while (path_iter.hasNext()) {
         Path *path = path_iter.next();
         const ClockEdge *clk_edge = path->clkEdge(sta_);
@@ -1525,7 +1527,7 @@ MakeTimingModel::makeInternalGenClks()
       const Clock *clk = gen_clk.clk;
       IntSeq edges = clk->edges();
       FloatSeq edge_shifts = clk->edgeShifts();
-      cell_->makeGeneratedClock(clk->name().c_str(), pin_name.c_str(),
+      cell_->makeLibertyGenClk(clk->name().c_str(), pin_name.c_str(),
                                 gen_clk.master_port->name().c_str(),
                                 clk->divideBy(), clk->multiplyBy(),
                                 clk->dutyCycle(), clk->invert(),

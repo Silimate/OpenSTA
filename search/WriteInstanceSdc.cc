@@ -590,7 +590,7 @@ WriteInstanceSdc::findPorts()
   InstancePinIterator *pin_iter = network_->pinIterator(inst_);
   while (pin_iter->hasNext()) {
     const Pin *pin = pin_iter->next();
-    PortDirection *dir = network_->direction(pin);
+    const PortDirection *dir = network_->direction(pin);
     PinSeq drivers = netDrivers(pin);
     // A bidirectional port is both.
     InstancePort port{pin, sdc_network_->portName(pin), dir->isAnyInput(),
@@ -1044,7 +1044,7 @@ WriteInstanceSdc::tightestRequireds(const InstancePort &port) const
     while (path_iter.hasNext()) {
       Path *path = path_iter.next();
       const ClockEdge *clk_edge = path->clkEdge(this);
-      if (clk_edge == nullptr || delayInf(path->required(), this))
+      if (clk_edge == nullptr || delayIsInf(path->required(), this))
         continue;
       const MinMax *min_max = path->minMax(this);
       PathKey key{clk_edge, path->transition(this), min_max};

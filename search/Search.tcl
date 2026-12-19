@@ -154,7 +154,7 @@ proc find_timing_paths_cmd { cmd args_var } {
 
   parse_key_args $cmd args \
     keys {-from -rise_from -fall_from -to -rise_to -fall_to \
-            -path_delay -corner -scenes -group_count -endpoint_count \
+            -path_delay -scenes \
             -group_path_count -endpoint_path_count \
             -slack_max -slack_min -path_group} \
     flags {-unconstrained -sort_by_slack \
@@ -204,11 +204,6 @@ proc find_timing_paths_cmd { cmd args_var } {
   set scenes [parse_scenes_or_all keys]
 
   set endpoint_path_count 1
-  if { [info exists keys(-endpoint_count)] } {
-    # deprecated 2024-11-22
-    sta_warn 502 "$cmd -endpoint_count is deprecated. Use -endpoint_path_count instead."
-    set endpoint_path_count $keys(-endpoint_count)
-  }
   if [info exists keys(-endpoint_path_count)] {
     set endpoint_path_count $keys(-endpoint_path_count)
   }
@@ -217,11 +212,6 @@ proc find_timing_paths_cmd { cmd args_var } {
   }
 
   set group_path_count $endpoint_path_count
-  if { [info exists keys(-group_count)] } {
-    # deprecated 2024-11-22
-    sta_warn 503 "$cmd -group_count is deprecated. Use -group_path_count instead."
-    set group_path_count $keys(-group_count)
-  }
   if [info exists keys(-group_path_count)] {
     set group_path_count $keys(-group_path_count)
   }
@@ -285,13 +275,16 @@ define_cmd_args "report_clock_skew" {[-setup|-hold]\
     -clocks {The clocks to report. The default is all clocks.}
     -scenes {Report clocks for these scenes. The default is all scenes.}
     -include_internal_latency {Include internal clock latency from liberty min/max_clock_tree_path timing groups.}
+    -digits default
+    -setup default
+    -hold default
   }
 
 proc_redirect report_clock_skew {
   global sta_report_default_digits
 
   parse_key_args "report_clock_skew" args \
-    keys {-clocks -corner -scenes -digits} \
+    keys {-clocks -scenes -digits} \
     flags {-setup -hold -include_internal_latency}
   check_argc_eq0 "report_clock_skew" $args
 
@@ -307,7 +300,7 @@ proc_redirect report_clock_skew {
 
   set scenes [parse_scenes_or_all keys]
   if [info exists keys(-clocks)] {
-    puts "clks1 = [get_object_names $clks]"
+    set clks [get_clocks_warn "-clocks" $keys(-clocks)]
   } else {
     set clks [get_scene_clocks $scenes]
   }
@@ -335,6 +328,7 @@ define_cmd_args "report_clock_latency" {[-clocks clocks]\
     -clocks {The clocks to report. The default is all clocks.}
     -scenes {Report latency for these scenes. The default is all scenes.}
     -include_internal_latency {Include internal clock latency from liberty min/max_clock_tree_path timing groups.}
+    -digits default
   }
 
 proc_redirect report_clock_latency {
@@ -413,8 +407,9 @@ See `set_false_path` for a description of allowed from_list, through_list and to
     -sort_by_slack {Sort paths by slack rather than slack grouped by path group.}
     -path_group {List of path groups to report. The default is to report all path groups.}
     -format {`end`: Report path ends in one line with delay, required time and slack. `full`: Report path start and end points and the path. This is the default path type. `full_clock`: Report path start and end points, the path, and the source and target clock paths. `full_clock_expanded`: Report path start and end points, the path, and the source and target clock paths. If the clock is generated and propagated, the path from the clock source pin is also reported. `short`: Report only path start and end points. `summary`: Report only path ends with delay. `json`: Report in json format. `-fields` is ignored except `wire`, which marks whether each path point is reached over a wire or a cell arc.}
-    -fields {List of capacitance|slew|input_pins|hierarchical_pins|net|fanout|src_attr|variation|wire}
-    -no_line_splits {Do not split long lines into multiple lines.}
+    -fields {List of capacitance|slew|input_pins|hierarchical_pins|net|fanout|src_attr|variation|wire. With `-format summary`, capacitance, slew, fanout and src_attr are each reported in a startpoint and an endpoint column; the other fields are ignored. Capacitance and fanout are only reported for driver pins.}
+    -digits default
+    -no_line_splits default
     -dedup_by_word {Deduplicate reported paths that differ only by word.}
     -dedup_same_delay {Deduplicate reported paths that have the same delay.}
     -silimate_dedup_endpoints_rx {`regular_expression`: Deduplicate endpoints whose names match this regular expression.}
@@ -467,7 +462,8 @@ define_cmd_args "report_check_types" \
     -min_capacitance {Report min capacitance design rule checks.}
     -net {Report checks on this net.}
     -max_count {Maximum number of checks to report.}
-    -no_line_splits {Do not split long lines into multiple lines.}
+    -digits default
+    -no_line_splits default
   }
 
 proc_redirect report_check_types {
@@ -476,7 +472,7 @@ proc_redirect report_check_types {
   variable path_options
 
   parse_key_args "report_check_types" args \
-    keys {-scenes -corner -net -max_count}\
+    keys {-scenes -net -max_count}\
     flags {-violators -verbose -no_line_splits} 0
 
   set violators [info exists flags(-violators)]
@@ -652,7 +648,12 @@ u1 A B constant B=0
 ################################################################
 
 define_cmd_args "report_tns" {[-min] [-max] [-digits digits]} \
-  -help {Report the total negative slack.}
+  -help {Report the total negative slack.} \
+  -arg_help {
+    -min default
+    -max default
+    -digits default
+  }
 
 proc_redirect report_tns {
   global sta_report_default_digits
@@ -678,7 +679,12 @@ proc_redirect report_tns {
 ################################################################
 
 define_cmd_args "report_wns" {[-min] [-max] [-digits digits]} \
-  -help {Report the worst negative slack. If the worst slack is positive, zero is reported.}
+  -help {Report the worst negative slack. If the worst slack is positive, zero is reported.} \
+  -arg_help {
+    -min default
+    -max default
+    -digits default
+  }
 
 proc_redirect report_wns {
   global sta_report_default_digits
@@ -708,7 +714,12 @@ proc_redirect report_wns {
 ################################################# ###############
 
 define_cmd_args "report_worst_slack" {[-min] [-max] [-digits digits]} \
-  -help {Report the worst slack in the design.}
+  -help {Report the worst slack in the design.} \
+  -arg_help {
+    -min default
+    -max default
+    -digits default
+  }
 
 proc_redirect report_worst_slack {
   global sta_report_default_digits
@@ -734,7 +745,12 @@ define_cmd_args "report_path" \
      [-fields capacitance|slew|input_pin|net|src_attr]\
      [-digits digits] [-no_line_splits]\
      [> filename] [>> filename]\
-     pin ^|r|rise|v|f|fall}
+     pin ^|r|rise|v|f|fall} \
+  -arg_help {
+    -min default
+    -max default
+    -digits default
+  }
 
 proc_redirect report_path {
   parse_key_args "report_path" args keys {} \
@@ -873,6 +889,9 @@ define_cmd_args "report_arrival" {[-scene scene] [-report_variance] [-digits dig
   -help {The `report_arrival` command reports min/max rise/fall arrival times at a pin with respect to each clock that has a path to the pin.} \
   -arg_help {
     pin {A pin or port.}
+    -scene default
+    -report_variance default
+    -digits default
   }
 
 proc report_arrival { args } {
@@ -899,6 +918,9 @@ define_cmd_args "report_required" {[-scene scene] [-report_variance] [-digits di
   -help {The `report_required` command reports min/max rise/fall required times at a pin with respect to each clock.} \
   -arg_help {
     pin {A pin or port.}
+    -scene default
+    -report_variance default
+    -digits default
   }
 
 proc report_required { args } {
@@ -925,6 +947,9 @@ define_cmd_args "report_slack" {[-scene scene] [-report_variance] [-digits digit
   -help {The `report_slack` command reports min/max rise/fall slack at a pin with respect to each clock.} \
   -arg_help {
     pin {A pin or port.}
+    -scene default
+    -report_variance default
+    -digits default
   }
 
 proc report_slack { args } {
@@ -971,11 +996,11 @@ define_hidden_cmd_args "total_negative_slack" \
 
 proc total_negative_slack { args } {
   parse_key_args "total_negative_slack" args \
-    keys {-scene -corner} flags {-min -max}
+    keys {-scene} flags {-min -max}
   check_argc_eq0 "total_negative_slack" $args
   set min_max [parse_min_max_flags flags]
   # compabibility 05/29/2025
-  if { [info exists keys(-scene)] || [info exists keys(-corner)]} {
+  if { [info exists keys(-scene)] } {
     set scene [parse_scene_required keys]
     set tns [total_negative_slack_scene_cmd $scene $min_max]
   } else {
@@ -1010,11 +1035,11 @@ proc worst_slack { args } {
 # arg parsing common to worst_slack/worst_negative_slack
 proc worst_slack1 { cmd args1 } {
   parse_key_args $cmd args1 \
-    keys {-corner -scene} flags {-min -max}
+    keys {-scene} flags {-min -max}
   check_argc_eq0 $cmd $args1
   set min_max [parse_min_max_flags flags]
   # compabibility 05/29/2025
-  if { [info exists keys(-scene)] || [info exists keys(-corner)]} {
+  if { [info exists keys(-scene)] } {
     set scene [parse_scene_required keys]
     set worst_slack [worst_slack_scene $scene $min_max]
   } else {
@@ -1188,7 +1213,7 @@ proc write_timing_model { args } {
     flags {-scalar -internal_paths -io_delays}
   check_argc_eq1 "write_timing_model" $args
 
-  set filename [file nativename [lindex $args 0]]
+  set filename [file_tilde_expand [lindex $args 0]]
   set scalar [info exists flags(-scalar)]
   set internal_paths [info exists flags(-internal_paths)]
   set io_delays [info exists flags(-io_delays)]

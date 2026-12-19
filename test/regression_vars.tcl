@@ -142,13 +142,19 @@ record_example_tests {
 
 record_public_tests {
   all_inputs_filters
+  bidirect_pad_fanout
   case_insensitive_matching
-  clock_set_collections
+  clock_delete_inst
   clock_gated_registers
+  clock_set_collections
   collections
-  get_ports_not_found
   constraint_modes
+  dcalc_cond_disabled_slew
+  dcalc_incr_annotated_load_slew
+  dcalc_incr_out_to_out_arc
+  define_scene_conflicting_args
   delay_calc_no_inv
+  get_ports_not_found
   disable_clock_gating_check_cell
   disable_clock_gating_check_deprecated
   disable_clock_gating_check_inst
@@ -163,10 +169,10 @@ record_public_tests {
   fanin_empty
   filter_expr_defined
   filter_expr_to_postfix
-  generated_clock
-  generated_clock_edges_redefine
+  genclk
+  genclk_edges_redefine
+  genclk_timing
   generated_clock_shared_pin
-  generated_clock_timing
   get_cell_hierarchy
   get_cells_crash
   get_filter
@@ -174,16 +180,18 @@ record_public_tests {
   get_is_memory
   get_lib_pins_of_objects
   get_noargs
+  get_property_arrival_first
+  get_property_is_clock
+  get_scenes
   get_objrefs
   get_of_objects_ports
   get_pins_leaf
   get_property_empty
   get_property_flags
-  get_property_arrival_first
-  get_scenes
   include_error_line
   input_delay_ref_pin_rebuild
   inst_props
+  levelize_loop_cut_move
   lib_cell_props
   lib_db
   lib_db_cmds
@@ -194,11 +202,12 @@ record_public_tests {
   liberty_ccsn
   liberty_float_as_str
   liberty_latch3
-  liberty_latch_write_binding
-  liberty_statetable_latch
   latch_checks
-  liberty_retain
+  liberty_latch_write_binding
+  liberty_malformed_ports
+  liberty_statetable_latch
   liberty_write_escaped_names
+  liberty_retain
   make_concrete_parasitics_leak
   max_power_area
   multicycle_path_through_list
@@ -211,31 +220,51 @@ record_public_tests {
   pin_name_compatibility
   pin_props
   port_delay_delete_inst
+  port_delay_hier_pin
   power_calc_no_inv
   power_leakage_default
   power_network_changed
   power_json
+  power_activity_cases
+  power_enable_flop
+  power_pin_delete
+  power_clock_gate_test_enable
+  power_delay_change
+  power_leakage_when_output
+  power_slew_limit
   prima3
+  prima10
   prima_singular
   read_saif_null_instance
   read_sdc_gzip
+  read_spef_twice
   remove_input_delay
   report_checks_sorted
   report_checks_src_attr
+  report_checks_summary_fields
   report_json1
   report_json2
   reset_path
   sdc_compat
+  sdc_hpin_delete
+  sdc_move_constraints
+  sdc_move_hpin
   sdc_name_folding
+  sdc_net_delete
+  sdc_pin_delete
   sdc_strip_escaped_bus
+  sdc_write_rise_fall_min_max
   set_path_margin1
   set_path_margin2
   set_path_margin3
   set_path_margin4
   set_path_margin5
   set_path_margin6
+  sim_incr_const_func_drvr
   slash_port_test
   source_path_spaces
+  spef_escaped_names
+  sta_cmd_unknown
   stadb
   stadb_cmds
   stadb_errors
@@ -251,6 +280,7 @@ record_public_tests {
   suppress_msg
   swig_seq_double_free
   swig_seq_leak
+  unset_path_exceptions
   user_properties
   vcd_begin_end_time
   vcd_timestamp
@@ -260,6 +290,13 @@ record_public_tests {
   verilog_port_bundle_find_pin
   verilog_port_bundle_ordered
   verilog_port_concat
+  verilog_input_alias
+  verilog_input_alias_shared_inputs
+  verilog_input_alias_supplies
+  verilog_wor
+  verilog_wand
+  verilog_port_assign
+  verilog_signed
   verilog_unsized_constant
   verilog_specify
   verilog_unconnected_hpin
@@ -268,6 +305,10 @@ record_public_tests {
   verilog_write_gzip
   write_instance_sdc
   write_path_spice_arc_sense
+  write_path_spice_async_set_reset
+  write_timing_model7
+  write_timing_model8
+  write_timing_model9
   write_timing_model_hier
   write_timing_model_io_delays
   write_timing_model_latch

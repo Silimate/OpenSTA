@@ -58,7 +58,7 @@ show "get_pins r1/CLK    " {get_pins -quiet r1/CLK}
 # compatibility variable is on.
 ################################################################
 read_liberty ../examples/sky130hd_tt.lib.gz
-read_verilog ../examples/gcd_sky130hd.v
+read_verilog ../examples/gcd_sky130hd.v.gz
 link_design gcd
 
 puts ""

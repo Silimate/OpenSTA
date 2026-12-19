@@ -25,11 +25,16 @@
 #include "Power.hh"
 
 #include <algorithm>  // max
+#include <array>
 #include <cmath>      // abs
 #include <cstddef>
+#include <cstdlib>
+#include <functional>
+#include <limits>
 #include <map>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "Bfs.hh"
 #include "ClkNetwork.hh"
@@ -114,17 +119,27 @@ Power::clear()
 {
   global_activity_.init();
   input_activity_.init();
+  user_activity_map_.clear();
   clearNonSdc();
 }
 
 void
 Power::clearNonSdc()
 {
-  // Pin/instance keyed maps can hold dangling pointers after a network edit.
-  user_activity_map_.clear();
+  // user_activity_map_ is kept; deletePinBefore removes deleted pins.
   seq_activity_map_.clear();
   activity_map_.clear();
+  launch_period_cache_.clear();
+  convergence_warned_ = false;
+  slew_limit_warned_ = false;
   powerInvalid();
+}
+
+void
+Power::deletePinBefore(const Pin *pin)
+{
+  unsetUserActivity(pin);
+  activity_map_.erase(pin);
 }
 
 void
@@ -600,6 +615,8 @@ public:
   void init();
   float maxChange() const { return max_change_; }
   const Pin *maxChangePin() const { return max_change_pin_; }
+  // A pin whose propagated activity was limited to 1/slew, if any.
+  const Pin *slewLimitedPin() const { return slew_limited_pin_; }
 
 private:
   bool setActivityCheck(const Pin *pin,
@@ -609,6 +626,7 @@ private:
   InstanceSet visited_regs_;
   float max_change_{0.0};
   const Pin *max_change_pin_{nullptr};
+  const Pin *slew_limited_pin_{nullptr};
   BfsFwdIterator *bfs_;
   Power *power_;
   const Mode *mode_;
@@ -652,7 +670,8 @@ PropActivityVisitor::visit(Vertex *vertex)
              vertex->to_string(this));
   bool changed = false;
   if (power_->hasUserActivity(pin)) {
-    PwrActivity &activity = power_->userActivity(pin);
+    // Copy so the annotation is not modified.
+    PwrActivity activity = power_->userActivity(pin);
     changed = setActivityCheck(pin, activity);
   }
   else {
@@ -695,8 +714,12 @@ PropActivityVisitor::visit(Vertex *vertex)
             PwrActivity activity1 = power_->findActivity(clk);
             PwrActivity activity2 = power_->findActivity(enable);
             float p1 = activity1.duty();
-            float p2 = activity2.duty();
-            PwrActivity activity(activity1.density() * p2 + activity2.density() * p1,
+            float p2 = std::clamp(activity2.duty(), 0.0F, 1.0F);
+            // The gate is enabled when the enable or the test enable is 1.
+            float p_test = power_->clockGateTestDuty(inst);
+            p2 = 1.0F - (1.0F - p2) * (1.0F - p_test);
+            // The enable is latched, so only clock edges make gated clock edges.
+            PwrActivity activity(activity1.density() * p2,
                                  p1 * p2, PwrActivityOrigin::propagated);
             changed = setActivityCheck(gclk, activity);
             debugPrint(debug_, "power_activity", 3, "gated_clk {} {:.2e} {:.2f}",
@@ -758,10 +781,25 @@ bool
 PropActivityVisitor::setActivityCheck(const Pin *pin,
                                       PwrActivity &activity)
 {
-  float min_rf_slew = power_->getMinRfSlew(pin);
-  float max_density = (min_rf_slew > 0.0) ? 1.0 / min_rf_slew : INF;
-  if (activity.density() > max_density)
-    activity.setDensity(max_density);
+  // Propagated activity is limited to one transition per launching clock
+  // period (two for clock nets), and to 1/slew. Annotated activities are not
+  // limited, and neither are loads, which copy their driver's (already
+  // limited) activity.
+  if (activity.origin() == PwrActivityOrigin::propagated
+      && network_->isDriver(pin)) {
+    float max_prop_density = power_->maxPropagatedDensity(pin);
+    if (activity.density() > max_prop_density) {
+      debugPrint(debug_, "power_activity", 2, "limit {} {:.2e} -> {:.2e}",
+                 network_->pathName(pin), activity.density(), max_prop_density);
+      activity.setDensity(max_prop_density);
+    }
+    float slew = power_->getAvgRfSlew(pin);
+    if (slew > 0.0 && !delayIsInf(slew, this)
+        && activity.density() > 1.0 / slew) {
+      activity.setDensity(1.0 / slew);
+      slew_limited_pin_ = pin;
+    }
+  }
   PwrActivity &prev_activity = power_->activity(pin);
   float density_delta = percentChange(activity.density(), prev_activity.density());
   float duty_delta = percentChange(activity.duty(), prev_activity.duty());
@@ -782,6 +820,30 @@ PropActivityVisitor::setActivityCheck(const Pin *pin,
 
 ////////////////////////////////////////////////////////////////
 
+// Probability that any test enable is 1. The test enables are taken as
+// independent of each other and of the enable.
+// Test pins without a driver or a constant are ignored, as in
+// Sim::clockGateOutValue, even with set_power_activity on the pin; use
+// set_case_analysis to hold an undriven test pin.
+float
+Power::clockGateTestDuty(const Instance *inst)
+{
+  float p_off = 1.0;
+  InstancePinIterator *pin_iter = network_->pinIterator(inst);
+  while (pin_iter->hasNext()) {
+    const Pin *pin = pin_iter->next();
+    const LibertyPort *port = network_->libertyPort(pin);
+    if (port && port->isClockGateTest()) {
+      PinSet *drvrs = network_->drivers(pin);
+      LogicValue value = scene_->mode()->sim()->simValue(pin);
+      if ((drvrs && !drvrs->empty()) || value != LogicValue::unknown)
+        p_off *= 1.0F - std::clamp(findActivity(pin).duty(), 0.0F, 1.0F);
+    }
+  }
+  delete pin_iter;
+  return 1.0F - p_off;
+}
+
 void
 Power::clockGatePins(const Instance *inst,
                      // Return values.
@@ -796,12 +858,15 @@ Power::clockGatePins(const Instance *inst,
   while (pin_iter->hasNext()) {
     const Pin *pin = pin_iter->next();
     const LibertyPort *port = network_->libertyPort(pin);
-    if (port->isClockGateEnable())
-      enable = pin;
-    if (port->isClockGateClock())
-      clk = pin;
-    if (port->isClockGateOut())
-      gclk = pin;
+    // Skip pins without a liberty port.
+    if (port) {
+      if (port->isClockGateEnable())
+        enable = pin;
+      if (port->isClockGateClock())
+        clk = pin;
+      if (port->isClockGateOut())
+        gclk = pin;
+    }
   }
   delete pin_iter;
 }
@@ -890,6 +955,7 @@ Power::evalActivity(FuncExpr *expr,
 float
 Power::evalDiffDuty(FuncExpr *expr,
                     LibertyPort *from_port,
+                    FuncExpr *when,
                     const Instance *inst)
 {
   DdNode *bdd = bdd_.funcBdd(expr);
@@ -897,6 +963,15 @@ Power::evalDiffDuty(FuncExpr *expr,
   unsigned var_index = Cudd_NodeReadIndex(var_node);
   DdNode *diff = Cudd_bddBooleanDiff(bdd_.cuddMgr(), bdd, var_index);
   Cudd_Ref(diff);
+  // Weight state dependent internal power groups by P(when).
+  if (when) {
+    DdNode *when_bdd = whenBdd(when, inst);
+    DdNode *diff_when = Cudd_bddAnd(bdd_.cuddMgr(), diff, when_bdd);
+    Cudd_Ref(diff_when);
+    Cudd_RecursiveDeref(bdd_.cuddMgr(), when_bdd);
+    Cudd_RecursiveDeref(bdd_.cuddMgr(), diff);
+    diff = diff_when;
+  }
   float duty = evalBddDutyRoot(diff, inst);
 
   Cudd_RecursiveDeref(bdd_.cuddMgr(), diff);
@@ -995,6 +1070,9 @@ float
 Power::evalBddActivity(DdNode *bdd,
                        const Instance *inst)
 {
+  float change_density;
+  if (evalBddChangeDensity(bdd, inst, change_density))
+    return change_density;
   float density = 0.0;
   for (const auto [port, var_node] : bdd_.portVarMap()) {
     const Pin *pin = findLinkPin(inst, port);
@@ -1015,6 +1093,94 @@ Power::evalBddActivity(DdNode *bdd,
   return density;
 }
 
+// Summing density * P(boolean difference) over inputs (evalBddActivity)
+// counts simultaneous input transitions as separate output transitions,
+// which overestimates deep synchronous logic by orders of magnitude
+// (issue #333). Instead use the probability that the function value
+// differs between consecutive clock periods, with each input an
+// independent two state process. Based on PR #438.
+// Returns false for clock inputs, which switch twice per period.
+bool
+Power::evalBddChangeDensity(DdNode *bdd,
+                            const Instance *inst,
+                            // Return value.
+                            float &density)
+{
+  // Sample once per period of the fastest clock launching the inputs.
+  float period = INF;
+  std::vector<std::pair<unsigned, PwrActivity>> var_activities;
+  for (const auto [port, var_node] : bdd_.portVarMap()) {
+    PwrActivity activity;
+    if (port->direction()->isInternal())
+      activity = findSeqActivity(inst, const_cast<LibertyPort *>(port));
+    else {
+      const Pin *pin = findLinkPin(inst, port);
+      if (pin == nullptr || scene_->mode()->clkNetwork()->isClock(pin))
+        return false;
+      activity = findActivity(pin);
+      float pin_period = launchClkPeriod(pin);
+      if (pin_period > 0.0)
+        period = std::min(period, pin_period);
+    }
+    var_activities.emplace_back(Cudd_NodeReadIndex(var_node), activity);
+  }
+  if (period == INF)
+    period = clockMinPeriod(scene_->mode()->sdc());
+  if (period == 0.0)
+    period = units_->timeUnit()->scale();
+
+  // var_probs[var index][previous value][current value].
+  std::map<unsigned, std::array<std::array<float, 2>, 2>> var_probs;
+  for (const auto &[var_index, activity] : var_activities) {
+    float duty = std::clamp(activity.duty(), 0.0F, 1.0F);
+    // Changes per period cannot exceed 2 * min(duty, 1 - duty).
+    float half_change = std::min(activity.density() * period,
+                                 2.0F * std::min(duty, 1.0F - duty)) / 2.0F;
+    var_probs[var_index] = {{{1.0F - duty - half_change, half_change},
+                             {half_change, duty - half_change}}};
+  }
+
+  DdManager *cudd_mgr = bdd_.cuddMgr();
+  auto level = [cudd_mgr](DdNode *node) {
+    return Cudd_IsConstant(node)
+      ? std::numeric_limits<int>::max()
+      : Cudd_ReadPerm(cudd_mgr, Cudd_NodeReadIndex(node));
+  };
+  auto cofactor = [](DdNode *node, unsigned var_index, int value) {
+    DdNode *regular = Cudd_Regular(node);
+    if (Cudd_IsConstant(regular) || Cudd_NodeReadIndex(regular) != var_index)
+      return node;
+    DdNode *child = value ? Cudd_T(regular) : Cudd_E(regular);
+    return Cudd_IsComplement(node) ? Cudd_Not(child) : child;
+  };
+  // Probability that from (previous period) and to (current period) differ.
+  std::map<std::pair<DdNode *, DdNode *>, float> cache;
+  std::function<float(DdNode *, DdNode *)> change_prob =
+    [&](DdNode *from, DdNode *to) {
+      if (Cudd_IsConstant(from) && Cudd_IsConstant(to))
+        return from == to ? 0.0F : 1.0F;
+      auto key = std::make_pair(from, to);
+      auto itr = cache.find(key);
+      if (itr != cache.end())
+        return itr->second;
+      unsigned var_index = Cudd_NodeReadIndex(level(from) <= level(to) ? from : to);
+      auto probs_itr = var_probs.find(var_index);
+      if (probs_itr == var_probs.end())
+        return 0.0F;
+      const auto &probs = probs_itr->second;
+      float prob = 0.0F;
+      for (int prev : {0, 1}) {
+        for (int curr : {0, 1})
+          prob += probs[prev][curr] * change_prob(cofactor(from, var_index, prev),
+                                                  cofactor(to, var_index, curr));
+      }
+      cache[key] = prob;
+      return prob;
+    };
+  density = change_prob(bdd, bdd) / period;
+  return true;
+}
+
 ////////////////////////////////////////////////////////////////
 
 void
@@ -1025,6 +1191,7 @@ Power::ensureActivities(const Scene *scene,
   if (scene != scene_) {
     scene_ = scene;
     activitiesInvalid();
+    launch_period_cache_.clear();
   }
 
   if (!activities_valid_) {
@@ -1054,7 +1221,9 @@ Power::ensureActivities(const Scene *scene,
 
       ActivitySrchPred activity_srch_pred(this);
       BfsFwdIterator bfs(BfsIndex::other, &activity_srch_pred, this);
+      launch_period_cache_.clear();
       seedActivities(bfs);
+      seedFuncLessOutputActivities(bfs);
       PropActivityVisitor visitor(this, scene_->mode(), &bfs);
       // Propagate activities through combinational logic.
       bfs.visit(levelize_->maxLevel(), &visitor);
@@ -1075,6 +1244,17 @@ Power::ensureActivities(const Scene *scene,
                    visitor.maxChange(),
                    network_->pathName(visitor.maxChangePin()));
         pass++;
+      }
+      if (!regs.empty() && !convergence_warned_) {
+        report_->warn(2402, "power activity propagation through registers did "
+                      "not converge after {} passes.", max_activity_passes_);
+        convergence_warned_ = true;
+      }
+      const Pin *slew_limited_pin = visitor.slewLimitedPin();
+      if (slew_limited_pin && !slew_limit_warned_) {
+        report_->warn(2403, "propagated activity limited to 1/slew on some "
+                      "pins, e.g. {}.", network_->pathName(slew_limited_pin));
+        slew_limit_warned_ = true;
       }
     }
     activities_valid_ = true;
@@ -1192,8 +1372,10 @@ Power::seedRegOutputActivities(const Instance *inst,
       if (port) {
         FuncExpr *func = port->function();
         Vertex *vertex = graph_->pinDrvrVertex(pin);
+        // Include functions of the state such as "!IQ", not only the state
+        // port itself.
         if (vertex && func
-            && (func->port() == seq.output() || func->port() == seq.outputInv())) {
+            && (func->hasPort(seq.output()) || func->hasPort(seq.outputInv()))) {
           debugPrint(debug_, "power_reg", 1, "enqueue reg output {}",
                      vertex->to_string(this));
           bfs.enqueue(vertex);
@@ -1256,20 +1438,26 @@ Power::seedRegOutputActivities(const Instance *reg,
     float out_duty = in_duty;
     PwrActivity clk_activity = evalActivity(seq.clock(), reg);
     float clk_density = clk_activity.density();
-    if (in_density > clk_density / 2) {
-      if (seq.isRegister())
-        out_density = 2 * in_duty * (1 - in_duty) * clk_density;
-      else if (seq.isLatch()) {
-        PwrActivity clk_activity = evalActivity(seq.clock(), reg);
-        float clk_duty = clk_activity.duty();
-        FuncExpr *clk_func = seq.clock();
-        bool clk_invert = clk_func && clk_func->op() == FuncExpr::Op::not_
-            && clk_func->left()->op() == FuncExpr::Op::port;
-        if (clk_invert)
-          out_density = in_density * (1 - clk_duty);
-        else
-          out_density = in_density * clk_duty;
-      }
+    // A register output changes at most once per active clock edge
+    // (clk_density / 2), with probability at most 2 * min(duty, 1 - duty),
+    // so the output is continuous in the input density.
+    if (seq.isRegister()) {
+      out_density = std::min(in_density,
+                             std::min(in_duty, 1 - in_duty) * clk_density);
+      // The state has no activity yet when next_state refers to it (e.g.
+      // "(D&DE) | (IQ&!DE)"), so solve the hold loop instead.
+      evalRegHoldActivity(reg, seq, clk_density, out_density, out_duty);
+    }
+    else if (in_density > clk_density / 2 && seq.isLatch()) {
+      PwrActivity clk_activity = evalActivity(seq.clock(), reg);
+      float clk_duty = clk_activity.duty();
+      FuncExpr *clk_func = seq.clock();
+      bool clk_invert = clk_func && clk_func->op() == FuncExpr::Op::not_
+          && clk_func->left()->op() == FuncExpr::Op::port;
+      if (clk_invert)
+        out_density = in_density * (1 - clk_duty);
+      else
+        out_density = in_density * clk_duty;
     }
     // An annotated Q/QN measures the state directly; prefer it over the estimate.
     if (!measuredSeqDuty(reg, test_cell, seq, output, out_duty) && invert)
@@ -1277,6 +1465,67 @@ Power::seedRegOutputActivities(const Instance *reg,
     PwrActivity out_activity(out_density, out_duty, PwrActivityOrigin::propagated);
     setSeqActivity(reg, output, out_activity);
   }
+}
+
+// For a next_state that refers to the register's own state, each active
+// clock edge sets the state with probability u = P(next_state | IQ=0) and
+// clears it with probability v = P(!next_state | IQ=1). As a two-state
+// process the duty is u / (u + v) and the state changes 2uv / (u + v) times
+// per active edge. That assumes inputs that are random every cycle, which
+// is too high for slow inputs (an enable that is always on makes the cell
+// a plain register), so density is only lowered from its value on entry.
+// Returns false if next_state does not refer to the state.
+bool
+Power::evalRegHoldActivity(const Instance *reg,
+                           const Sequential &seq,
+                           float clk_density,
+                           // Return values.
+                           float &density,
+                           float &duty)
+{
+  FuncExpr *data = seq.data();
+  LibertyPort *iq = seq.output();
+  LibertyPort *iqn = seq.outputInv();
+  if (data == nullptr
+      || !((iq && data->hasPort(iq)) || (iqn && data->hasPort(iqn))))
+    return false;
+  DdManager *mgr = bdd_.cuddMgr();
+  DdNode *bdd = bdd_.funcBdd(data);
+  float state_duty[2];
+  for (int value : {0, 1}) {
+    DdNode *node = bdd;
+    Cudd_Ref(node);
+    for (const auto &[port, port_value] : {std::pair(iq, value),
+                                           std::pair(iqn, 1 - value)}) {
+      DdNode *var = port ? bdd_.findNode(port) : nullptr;
+      if (var) {
+        DdNode *cofactor = Cudd_bddCompose(mgr, node,
+                                           port_value ? Cudd_ReadOne(mgr)
+                                                      : Cudd_ReadLogicZero(mgr),
+                                           Cudd_NodeReadIndex(var));
+        Cudd_Ref(cofactor);
+        Cudd_RecursiveDeref(mgr, node);
+        node = cofactor;
+      }
+    }
+    state_duty[value] = evalBddDutyRoot(node, reg);
+    Cudd_RecursiveDeref(mgr, node);
+  }
+  Cudd_RecursiveDeref(mgr, bdd);
+  clearBddEval();
+  float set = state_duty[0];
+  float clear = 1.0 - state_duty[1];
+  if (set + clear > 0.0) {
+    duty = set / (set + clear);
+    // There are clk_density / 2 active edges.
+    density = std::min(density, set * clear / (set + clear) * clk_density);
+  }
+  else {
+    // The state never changes; its value is unknown.
+    duty = 0.5;
+    density = 0.0;
+  }
+  return true;
 }
 
 void
@@ -1294,6 +1543,66 @@ Power::seedClkGateOutputActivities(const Instance *inst,
     }
   }
   delete pin_iter;
+}
+
+// Outputs of cells without a liberty function or sequential model (memories,
+// macros, statetable cells) are never reached by propagation. Seed them like
+// primary inputs, using any annotated (vcd/saif/user) activity.
+void
+Power::seedFuncLessOutputActivities(BfsFwdIterator &bfs)
+{
+  const Mode *mode = scene_->mode();
+  LeafInstanceIterator *inst_iter = network_->leafInstanceIterator();
+  while (inst_iter->hasNext()) {
+    Instance *inst = inst_iter->next();
+    LibertyCell *cell = network_->libertyCell(inst);
+    if (cell && cell->sequentials().empty() && cell->testCell() == nullptr
+        && !cell->isClockGate()) {
+      InstancePinIterator *pin_iter = network_->pinIterator(inst);
+      while (pin_iter->hasNext()) {
+        const Pin *pin = pin_iter->next();
+        LibertyPort *port = network_->libertyPort(pin);
+        Vertex *vertex = graph_->pinDrvrVertex(pin);
+        if (port && port->direction()->isAnyOutput() && port->function() == nullptr
+            && vertex && !mode->clkNetwork()->isClock(pin)) {
+          setActivity(pin, hasUserActivity(pin) ? userActivity(pin) : input_activity_);
+          bfs.enqueueAdjacentVertices(vertex, mode);
+        }
+      }
+      delete pin_iter;
+    }
+  }
+  delete inst_iter;
+}
+
+// Period of the fastest clock launching paths through pin, or of the
+// fastest clock in the design if none does. Zero if there are no clocks.
+float
+Power::launchClkPeriod(const Pin *pin)
+{
+  auto cache_itr = launch_period_cache_.find(pin);
+  if (cache_itr != launch_period_cache_.end())
+    return cache_itr->second;
+  const Clock *clk = findClk(pin);
+  float period = clk ? clk->period() : 0.0;
+  if (period <= 0.0)
+    period = clockMinPeriod(scene_->mode()->sdc());
+  launch_period_cache_[pin] = period;
+  return period;
+}
+
+float
+Power::maxPropagatedDensity(const Pin *pin)
+{
+  float period = launchClkPeriod(pin);
+  // Without clocks, use the sampling period of evalBddChangeDensity and of
+  // the default input activity: one time unit, so the limit is one
+  // transition per ns with ns libraries and per ps with ps libraries.
+  if (period <= 0.0)
+    period = units_->timeUnit()->scale();
+  float transitions_per_period =
+      scene_->mode()->clkNetwork()->isClock(pin) ? 2.0 : 1.0;
+  return transitions_per_period / period;
 }
 
 ////////////////////////////////////////////////////////////////
@@ -1421,7 +1730,7 @@ Power::findInputInternalPower(const Pin *pin,
         int rf_count = 0;
         for (const RiseFall *rf : RiseFall::range()) {
           float slew = getSlew(vertex, rf, scene);
-          if (!delayInf(slew, this)) {
+          if (!delayIsInf(slew, this)) {
             float table_energy = pwr->power(rf, pvt, slew, load_cap);
             energy += table_energy;
             rf_count++;
@@ -1431,21 +1740,9 @@ Power::findInputInternalPower(const Pin *pin,
           energy /= rf_count;  // average non-inf energies
         float duty = 1.0;      // fallback default
         FuncExpr *when = pwr->when();
-        if (when) {
-          const LibertyPort *out_scene_port = findExprOutPort(when);
-          if (out_scene_port) {
-            LibertyPort *out_port = findLinkPort(cell, out_scene_port);
-            if (out_port) {
-              FuncExpr *func = out_port->function();
-              if (func && func->hasPort(port))
-                duty = evalDiffDuty(func, port, inst);
-              else
-                duty = evalActivity(when, inst).duty();
-            }
-          }
-          else
-            duty = evalActivity(when, inst).duty();
-        }
+        // Weight each group by P(when).
+        if (when)
+          duty = whenDuty(when, inst);
         else {
           // A group without when only covers the time no when group does, so price it below
           default_energy[related_pg_pin] += energy;
@@ -1486,58 +1783,14 @@ Power::getSlew(Vertex *vertex,
 }
 
 float
-Power::getMinRfSlew(const Pin *pin)
+Power::getAvgRfSlew(const Pin *pin)
 {
-  Vertex *vertex, *bidir_vertex;
-  graph_->pinVertices(pin, vertex, bidir_vertex);
-  if (vertex) {
-    const MinMax *min_max = MinMax::min();
-    float mm_slew = min_max->initValue();
-    for (DcalcAPIndex ap_index = 0;
-         ap_index < dcalcAnalysisPtCount();
-         ap_index++) {
-      const Slew &slew1 = graph_->slew(vertex, RiseFall::rise(), ap_index);
-      const Slew &slew2 = graph_->slew(vertex, RiseFall::fall(), ap_index);
-      float slew_avg = (delayAsFloat(slew1, min_max, this)
-                        + delayAsFloat(slew2, min_max, this)) / 2.0;
-      if (delayGreater(slew_avg, mm_slew, min_max, this))
-        mm_slew = slew_avg;
-    }
-    return mm_slew;
-  }
-  return 0.0;
-}
-
-LibertyPort *
-Power::findExprOutPort(FuncExpr *expr)
-{
-  LibertyPort *port;
-  switch (expr->op()) {
-    case FuncExpr::Op::port:
-      port = expr->port();
-      if (port && port->direction()->isAnyOutput())
-        return expr->port();
-      return nullptr;
-    case FuncExpr::Op::not_:
-      port = findExprOutPort(expr->left());
-      if (port)
-        return port;
-      return nullptr;
-    case FuncExpr::Op::or_:
-    case FuncExpr::Op::and_:
-    case FuncExpr::Op::xor_:
-      port = findExprOutPort(expr->left());
-      if (port)
-        return port;
-      port = findExprOutPort(expr->right());
-      if (port)
-        return port;
-      return nullptr;
-    case FuncExpr::Op::one:
-    case FuncExpr::Op::zero:
-      return nullptr;
-  }
-  return nullptr;
+  float slew = 0.0;
+  Vertex *vertex = graph_->pinLoadVertex(pin);
+  if (vertex)
+    slew = (getSlew(vertex, RiseFall::rise(), scene_)
+            + getSlew(vertex, RiseFall::fall(), scene_)) / 2.0;
+  return slew;
 }
 
 void
@@ -1597,7 +1850,7 @@ Power::findOutputInternalPower(const LibertyPort *to_port,
       float slew = from_vertex
         ? getSlew(from_vertex, from_rf, scene)
 	: 0.0;
-      if (!delayInf(slew, this)) {
+      if (!delayIsInf(slew, this)) {
 	float table_energy = pwr->power(to_rf, pvt, slew, load_cap);
 	energy += table_energy;
 	rf_count++;
@@ -1644,11 +1897,11 @@ Power::findInputDuty(const Instance *inst,
       FuncExpr *when = pwr->when();
       Vertex *from_vertex = graph_->pinLoadVertex(from_pin);
       if (func && func->hasPort(from_port)) {
-        float duty = evalDiffDuty(func, from_port, inst);
+        float duty = evalDiffDuty(func, from_port, when, inst);
         return duty;
       }
       else if (when)
-        return evalActivity(when, inst).duty();
+        return whenDuty(when, inst);
       else if (scene_->mode()->clkNetwork()->isClock(from_vertex->pin()))
         return 0.5;
       return 0.5;
@@ -1726,6 +1979,87 @@ Power::findSwitchingPower(const Instance *inst,
 
 ////////////////////////////////////////////////////////////////
 
+static bool
+funcHasInternalPort(const FuncExpr *expr)
+{
+  bool has_internal = false;
+  if (expr) {
+    if (expr->op() == FuncExpr::Op::port)
+      has_internal = expr->port()->direction()->isInternal();
+    else
+      has_internal = funcHasInternalPort(expr->left())
+        || funcHasInternalPort(expr->right());
+  }
+  return has_internal;
+}
+
+float
+Power::whenDuty(FuncExpr *when,
+                const Instance *inst)
+{
+  DdNode *bdd = whenBdd(when, inst);
+  float duty = evalBddDutyRoot(bdd, inst);
+  Cudd_RecursiveDeref(bdd_.cuddMgr(), bdd);
+  clearBddEval();
+  return duty;
+}
+
+DdNode *
+Power::whenBdd(FuncExpr *when,
+               const Instance *inst)
+{
+  DdManager *cudd_mgr = bdd_.cuddMgr();
+  DdNode *bdd = bdd_.funcBdd(when);
+  const Sim *sim = scene_->mode()->sim();
+  // Combinational outputs only: sequential outputs (Q = IQ) keep the pin
+  // activity, which may be annotated. Outputs held constant (case analysis)
+  // keep the constant. Tristate and bidirect pins can differ from their
+  // functions, so they are kept too.
+  std::map<const LibertyPort *, bool> substitutable;
+  auto canSubstitute = [&](const LibertyPort *port) {
+    bool can;
+    auto itr = substitutable.find(port);
+    if (itr != substitutable.end())
+      can = itr->second;
+    else {
+      FuncExpr *func = port->function();
+      const Pin *pin = findLinkPin(inst, port);
+      can = port->direction()->isOutput() && port->tristateEnable() == nullptr
+        && func && !func->hasPort(port) && !funcHasInternalPort(func)
+        && !(pin && sim->isConstant(pin));
+      substitutable.emplace(port, can);
+    }
+    return can;
+  };
+  // Repeat until nothing changes, because a function can name other
+  // outputs; the pass limit stops cyclic functions.
+  size_t passes = network_->libertyCell(inst)->portBitCount() + 1;
+  bool changed = true;
+  while (changed && passes > 0) {
+    changed = false;
+    passes--;
+    std::vector<std::pair<const LibertyPort *, DdNode *>> port_vars(
+      bdd_.portVarMap().begin(), bdd_.portVarMap().end());
+    int *support = Cudd_SupportIndex(cudd_mgr, bdd);
+    for (const auto &[port, var_node] : port_vars) {
+      unsigned var_index = Cudd_NodeReadIndex(var_node);
+      if (support[var_index] && canSubstitute(port)) {
+        DdNode *func_bdd = bdd_.funcBdd(port->function());
+        DdNode *composed = Cudd_bddCompose(cudd_mgr, bdd, func_bdd,
+                                           var_index);
+        Cudd_Ref(composed);
+        if (composed != bdd)
+          changed = true;
+        Cudd_RecursiveDeref(cudd_mgr, bdd);
+        Cudd_RecursiveDeref(cudd_mgr, func_bdd);
+        bdd = composed;
+      }
+    }
+    free(support);
+  }
+  return bdd;
+}
+
 // Leakage totals for one power/gnd pin.
 class LeakageSummary
 {
@@ -1768,8 +2102,7 @@ Power::findLeakagePower(const Instance *inst,
           sum.cond_true_exists = true;
         }
         else {
-          PwrActivity cond_activity = evalActivity(when, inst);
-          float cond_duty = cond_activity.duty();
+          float cond_duty = whenDuty(when, inst);
           debugPrint(debug_, "power", 2, "leakage {} {} {} {:.3e} * {:.2f}",
                      cell->name(),
                      pg_name,
@@ -1777,8 +2110,8 @@ Power::findLeakagePower(const Instance *inst,
                      leakage, cond_duty);
           // Leakage power average weighted by duty.
           sum.cond_leakage += leakage * cond_duty;
-          if (leakage > 0.0)
-            sum.cond_duty_sum += cond_duty;
+          // States with zero leakage are covered too.
+          sum.cond_duty_sum += cond_duty;
           sum.cond_exists = true;
         }
       }
@@ -1804,15 +2137,15 @@ Power::findLeakagePower(const Instance *inst,
         leakage = sum.cond_true_leakage;
       else if (sum.cond_exists) {
         leakage = sum.cond_leakage;
-        if (cell_leakage_exists) {
-          float duty = 1.0 - sum.cond_duty_sum;
+        // States no condition covers use cell_leakage_power, or else the
+        // leakage_power group without a when condition.
+        float duty = std::max(1.0F - sum.cond_duty_sum, 0.0F);
+        if (cell_leakage_exists)
           leakage += cell_leakage * duty;
-        }
-        // The default group covers the states the when groups leave out.
         else if (sum.uncond_exists)
-          leakage += sum.uncond_leakage * (1.0 - sum.cond_duty_sum);
+          leakage += sum.uncond_leakage * duty;
       }
-      // Ignore unconditional leakage unless there are no conditional leakage groups.
+      // Without conditional leakage groups, use the unconditional group.
       else if (sum.uncond_exists)
         leakage = sum.uncond_leakage;
       debugPrint(debug_, "power", 2, "leakage {}/{} {:.3e}",
@@ -1847,6 +2180,12 @@ Power::findActivity(const Pin *pin)
 {
   const Mode *mode = scene_->mode();
   Vertex *vertex = graph_->pinLoadVertex(pin);
+  // Constant pins (case analysis, set_logic) do not switch.
+  LogicValue sim_value = mode->sim()->simValue(pin);
+  if (sim_value == LogicValue::zero)
+    return PwrActivity(0.0, 0.0, PwrActivityOrigin::constant);
+  if (sim_value == LogicValue::one)
+    return PwrActivity(0.0, 1.0, PwrActivityOrigin::constant);
   if (vertex && mode->clkNetwork()->isClock(pin)) {
     PwrActivity *activity = findKeyValuePtr(activity_map_, pin);
     if (activity && activity->origin() != PwrActivityOrigin::unknown)
@@ -1883,6 +2222,12 @@ Power::findActivity(const Pin *pin)
 float
 Power::clockDuty(const Clock *clk)
 {
+  // Use the generated clock's own waveform (divide_by, edges) when known.
+  if (clk->isGenerated() && clk->waveform().size() >= 2 && clk->period() > 0.0) {
+    float duty = (clk->waveform()[1] - clk->waveform()[0]) / clk->period();
+    if (duty > 0.0 && duty < 1.0)
+      return duty;
+  }
   if (clk->isGenerated()) {
     const Clock *master = clk->masterClk();
     if (master == nullptr)
@@ -1952,7 +2297,9 @@ Power::findClk(const Pin *to_pin)
   const Clock *clk = nullptr;
   Vertex *to_vertex = graph_->pinDrvrVertex(to_pin);
   if (to_vertex) {
-    VertexPathIterator path_iter(to_vertex, this);
+    // Only paths of the scene being analyzed; other modes can have faster
+    // clocks. No min/max or rise/fall filter.
+    VertexPathIterator path_iter(to_vertex, scene_, nullptr, nullptr, this);
     while (path_iter.hasNext()) {
       Path *path = path_iter.next();
       const Clock *path_clk = path->clock(this);
@@ -2013,13 +2360,17 @@ Power::reportActivityAnnotation(bool report_unannotated,
   }
   if (report_unannotated) {
     PinSeq unannotated_pins;
-    findUnannotatedPins(network_->topInstance(), unannotated_pins);
-    LeafInstanceIterator *inst_iter = network_->leafInstanceIterator();
-    while (inst_iter->hasNext()) {
-      const Instance *inst = inst_iter->next();
-      findUnannotatedPins(inst, unannotated_pins);
+    PinIterator *pin_iter = network_->pinIterator();
+    while (pin_iter->hasNext()) {
+      const Pin *pin = pin_iter->next();
+      LibertyPort *liberty_port = sdc_network_->libertyPort(pin);
+      if (!network_->direction(pin)->isInternal()
+          && !network_->direction(pin)->isPowerGround()
+          && !(liberty_port && liberty_port->isPwrGnd())
+          && !user_activity_map_.contains(pin))
+        unannotated_pins.push_back(pin);
     }
-    delete inst_iter;
+    delete pin_iter;
 
     sort(unannotated_pins, PinPathNameLess(sdc_network_));
     report_->report("Unannotated pins:");
@@ -2029,51 +2380,25 @@ Power::reportActivityAnnotation(bool report_unannotated,
   }
 }
 
-void
-Power::findUnannotatedPins(const Instance *inst,
-                           PinSeq &unannotated_pins)
-{
-  InstancePinIterator *pin_iter = network_->pinIterator(inst);
-  while (pin_iter->hasNext()) {
-    const Pin *pin = pin_iter->next();
-    LibertyPort *liberty_port = sdc_network_->libertyPort(pin);
-    if (!network_->direction(pin)->isInternal()
-        && !network_->direction(pin)->isPowerGround()
-        && !(liberty_port && liberty_port->isPwrGnd())
-        && !user_activity_map_.contains(pin))
-      unannotated_pins.push_back(pin);
-  }
-  delete pin_iter;
-}
-
 // leaf pins - internal pins - power/ground pins + top instance pins
 size_t
 Power::pinCount()
 {
   size_t count = 0;
-  LeafInstanceIterator *leaf_iter = network_->leafInstanceIterator();
-  while (leaf_iter->hasNext()) {
-    Instance *leaf = leaf_iter->next();
-    InstancePinIterator *pin_iter = network_->pinIterator(leaf);
-    while (pin_iter->hasNext()) {
-      const Pin *pin = pin_iter->next();
+  PinIterator *pin_iter = network_->pinIterator();
+  while (pin_iter->hasNext()) {
+    const Pin *pin = pin_iter->next();
+    if (network_->isTopLevelPort(pin))
+      count++;
+    else {
       LibertyPort *liberty_port = sdc_network_->libertyPort(pin);
       if (!network_->direction(pin)->isInternal()
           && !network_->direction(pin)->isPowerGround()
           && !(liberty_port && liberty_port->isPwrGnd()))
         count++;
     }
-    delete pin_iter;
-  }
-  delete leaf_iter;
-
-  InstancePinIterator *pin_iter = network_->pinIterator(network_->topInstance());
-  while (pin_iter->hasNext()) {
-    pin_iter->next();
-    count++;
   }
   delete pin_iter;
-
   return count;
 }
 

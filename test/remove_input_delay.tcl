@@ -3,7 +3,7 @@
 # handling that previously only worked when the collection was wrapped with
 # [list ...].
 read_liberty ../examples/sky130hd_tt.lib.gz
-read_verilog ../examples/gcd_sky130hd.v
+read_verilog ../examples/gcd_sky130hd.v.gz
 link_design gcd
 create_clock -name clk -period 10 [get_ports clk]
 

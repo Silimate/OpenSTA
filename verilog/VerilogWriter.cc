@@ -27,6 +27,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <map>
+#include <memory>
 #include <string>
 #include <string_view>
 
@@ -38,6 +39,7 @@
 #include "NetworkCmp.hh"
 #include "ParseBus.hh"
 #include "PortDirection.hh"
+#include "Report.hh"
 #include "VerilogNamespace.hh"
 
 namespace sta {
@@ -48,7 +50,6 @@ public:
   VerilogWriter(const char *filename,
                 bool include_pwr_gnd,
                 CellSeq *remove_cells,
-                gzFile stream,
                 Network *network);
   void writeModules();
 
@@ -61,7 +62,6 @@ protected:
   void writePorts(const Cell *cell);
   void writePortDcls(const Cell *cell);
   void writeWireDcls(const Instance *inst);
-  const char *verilogPortDir(PortDirection *dir);
   void writeChildren(const Instance *inst);
   void writeChild(const Instance *child);
   void writeInstPin(const Instance *inst,
@@ -74,6 +74,7 @@ protected:
                           const Port *port,
                           bool &first_member);
   void writeAssigns(const Instance *inst);
+  void checkInputAliases(const Instance *inst);
 
   int findUnconnectedNetCount(const Instance *inst);
   int findChildNCcount(const Instance *child);
@@ -83,7 +84,7 @@ protected:
   const char *filename_;
   bool include_pwr_gnd_;
   CellSet remove_cells_;
-  gzFile stream_;
+  gzFile stream_{nullptr};
   Network *network_;
   int unconnected_net_index_{1};
 };
@@ -95,28 +96,18 @@ writeVerilog(const char *filename,
              Network *network)
 {
   if (network->topInstance()) {
-    bool gzip = std::string_view(filename).ends_with(".gz");
-    gzFile stream = gzopen(filename, gzip ? "wb" : "wT");
-    if (stream) {
-      VerilogWriter writer(filename, include_pwr_gnd,
-                           remove_cells, stream, network);
-      writer.writeModules();
-      gzclose(stream);
-    }
-    else
-      throw FileNotWritable(filename);
+    VerilogWriter writer(filename, include_pwr_gnd, remove_cells, network);
+    writer.writeModules();
   }
 }
 
 VerilogWriter::VerilogWriter(const char *filename,
                              bool include_pwr_gnd,
                              CellSeq *remove_cells,
-                             gzFile stream,
                              Network *network) :
   filename_(filename),
   include_pwr_gnd_(include_pwr_gnd),
   remove_cells_(network),
-  stream_(stream),
   network_(network)
 {
   if (remove_cells) {
@@ -128,11 +119,19 @@ VerilogWriter::VerilogWriter(const char *filename,
 void
 VerilogWriter::writeModules()
 {
-  // Write the top level modeule first.
-  writeModule(network_->topInstance());
   InstanceSeq hier_childrenn = findHierChildren();
+  checkInputAliases(network_->topInstance());
+  for (const Instance *child : hier_childrenn)
+    checkInputAliases(child);
+  bool gzip = std::string_view(filename_).ends_with(".gz");
+  stream_ = gzopen(filename_, gzip ? "wb" : "wT");
+  if (!stream_)
+    throw FileNotWritable(filename_);
+  // Write the top level module first.
+  writeModule(network_->topInstance());
   for (const Instance *child : hier_childrenn)
     writeModule(child);
+  gzclose(stream_);
 }
 
 InstanceSeq
@@ -175,7 +174,7 @@ void
 VerilogWriter::writeModule(const Instance *inst)
 {
   Cell *cell = network_->cell(inst);
-  std::string cell_vname = cellVerilogName(std::string(network_->name(cell)));
+  std::string cell_vname = cellVerilogName(network_->name(cell));
   sta::print(stream_, "module {} (", cell_vname);
   writePorts(cell);
   writePortDcls(cell);
@@ -198,7 +197,7 @@ VerilogWriter::writePorts(const Cell *cell)
         || !network_->direction(port)->isPowerGround()) {
       if (!first)
         sta::print(stream_, ",\n    ");
-      std::string verilog_name = portVerilogName(std::string(network_->name(port)));
+      std::string verilog_name = portVerilogName(network_->name(port));
       sta::print(stream_, "{}", verilog_name);
       first = false;
     }
@@ -213,34 +212,32 @@ VerilogWriter::writePortDcls(const Cell *cell)
   CellPortIterator *port_iter = network_->portIterator(cell);
   while (port_iter->hasNext()) {
     Port *port = port_iter->next();
-    PortDirection *dir = network_->direction(port);
+    const PortDirection *dir = network_->direction(port);
     if (include_pwr_gnd_
         || !network_->direction(port)->isPowerGround()) {
-      std::string port_vname = portVerilogName(std::string(network_->name(port)));
-      const char *vtype = verilogPortDir(dir);
-      if (vtype) {
-        sta::print(stream_, " {}", vtype);
+      std::string port_vname = portVerilogName(network_->name(port));
+      std::string_view vtype = verilogPortDir(dir);
+      sta::print(stream_, " {}", vtype);
+      if (network_->isBus(port))
+        sta::print(stream_, " [{}:{}]",
+                   network_->fromIndex(port),
+                   network_->toIndex(port));
+      sta::print(stream_, " {};\n", port_vname);
+      if (dir->isTristate()) {
+        sta::print(stream_, " tri");
         if (network_->isBus(port))
           sta::print(stream_, " [{}:{}]",
-                    network_->fromIndex(port),
-                    network_->toIndex(port));
+                     network_->fromIndex(port),
+                     network_->toIndex(port));
         sta::print(stream_, " {};\n", port_vname);
-        if (dir->isTristate()) {
-          sta::print(stream_, " tri");
-          if (network_->isBus(port))
-            sta::print(stream_, " [{}:{}]",
-                      network_->fromIndex(port),
-                      network_->toIndex(port));
-          sta::print(stream_, " {};\n", port_vname);
-        }
       }
     }
   }
   delete port_iter;
 }
 
-const char *
-VerilogWriter::verilogPortDir(PortDirection *dir)
+std::string_view
+verilogPortDir(const PortDirection *dir)
 {
   if (dir == PortDirection::input())
     return "input";
@@ -261,7 +258,7 @@ VerilogWriter::verilogPortDir(PortDirection *dir)
     return "inout";
   else {
     criticalError(268, "unknown port direction");
-    return nullptr;
+    return "";
   }
 }
 
@@ -290,7 +287,7 @@ VerilogWriter::writeWireDcls(const Instance *inst)
           range.second = std::min(range.second, index);
         }
         else {
-          std::string net_vname = netVerilogName(std::string(net_name));
+          std::string net_vname = netVerilogName(net_name);
           sta::print(stream_, " wire {};\n", net_vname);
         }
       }
@@ -338,8 +335,8 @@ VerilogWriter::writeChild(const Instance *child)
   Cell *child_cell = network_->cell(child);
   if (!remove_cells_.contains(child_cell)) {
     std::string child_name = network_->name(child);
-    std::string child_vname = instanceVerilogName(std::string(child_name));
-    std::string child_cell_vname = cellVerilogName(std::string(network_->name(child_cell)));
+    std::string child_vname = instanceVerilogName(child_name);
+    std::string child_cell_vname = cellVerilogName(network_->name(child_cell));
     sta::print(stream_, " {} {} (",
                child_cell_vname,
                child_vname);
@@ -370,10 +367,10 @@ VerilogWriter::writeInstPin(const Instance *inst,
     Net *net = network_->net(pin);
     if (net) {
       std::string net_name = network_->name(net);
-      std::string net_vname = netVerilogName(std::string(net_name));
+      std::string net_vname = netVerilogName(net_name);
       if (!first_port)
         sta::print(stream_, ",\n    ");
-      std::string port_vname = portVerilogName(std::string(network_->name(port)));
+      std::string port_vname = portVerilogName(network_->name(port));
       sta::print(stream_, ".{}({})",
                  port_vname,
                  net_vname);
@@ -390,7 +387,7 @@ VerilogWriter::writeInstBusPin(const Instance *inst,
   if (!first_port)
     sta::print(stream_, ",\n    ");
 
-  std::string port_vname = portVerilogName(std::string(network_->name(port)));
+  std::string port_vname = portVerilogName(network_->name(port));
   sta::print(stream_, ".{}({{", port_vname);
   first_port = false;
   bool first_member = true;
@@ -425,7 +422,7 @@ VerilogWriter::writeInstBusPinBit(const Instance *inst,
   Pin *pin = network_->findPin(inst, port);
   Net *net = pin ? network_->net(pin) : nullptr;
   std::string net_name = net
-    ? std::string(network_->name(net))
+    ? network_->name(net)
     // There is no verilog syntax to "skip" a bit in the concatentation.
     : sta::format("_NC{}", unconnected_net_index_++);
 
@@ -438,7 +435,7 @@ VerilogWriter::writeInstBusPinBit(const Instance *inst,
 
 // Verilog "ports" are not distinct from nets.
 // Use an assign statement to alias the net when it is connected to
-// multiple output ports.
+// differently named input or output ports.
 void
 VerilogWriter::writeAssigns(const Instance *inst)
 {
@@ -454,18 +451,46 @@ VerilogWriter::writeAssigns(const Instance *inst)
           && (include_pwr_gnd_
               || !(network_->isPower(net) || network_->isGround(net)))
           && (network_->direction(port)->isAnyOutput()
+              || (network_->direction(port)->isInput()
+                  && !(network_->isPower(net) || network_->isGround(net)))
               || (include_pwr_gnd_ && network_->direction(port)->isPowerGround()))
           && network_->name(port) != network_->name(net)) {
         // Port name is different from net name.
-        std::string port_vname = netVerilogName(std::string(network_->name(port)));
-        std::string net_vname = netVerilogName(std::string(network_->name(net)));
-        sta::print(stream_, " assign {} = {};\n",
-                   port_vname,
-                   net_vname);
+        std::string port_vname = netVerilogName(network_->name(port));
+        std::string net_vname = netVerilogName(network_->name(net));
+        bool is_input = network_->direction(port)->isInput();
+        const std::string &lhs = is_input ? net_vname : port_vname;
+        const std::string &rhs = is_input ? port_vname : net_vname;
+        sta::print(stream_, " assign {} = {};\n", lhs, rhs);
       }
     }
   }
   delete pin_iter;
+}
+
+void
+VerilogWriter::checkInputAliases(const Instance *inst)
+{
+  std::map<const Net*, const Port*> input_ports;
+  std::unique_ptr<InstancePinIterator> pin_iter(network_->pinIterator(inst));
+  while (pin_iter->hasNext()) {
+    Pin *pin = pin_iter->next();
+    Term *term = network_->term(pin);
+    if (term) {
+      Net *net = network_->net(term);
+      Port *port = network_->port(pin);
+      if (net && port
+          && network_->direction(port)->isInput()
+          && !(network_->isPower(net) || network_->isGround(net))) {
+        auto [first, inserted] = input_ports.emplace(net, port);
+        if (!inserted && first->second != port)
+          network_->report()->error(2749,
+            "cannot write Verilog: input ports {} and {} share signal net {}",
+            network_->name(first->second), network_->name(port),
+            network_->name(net));
+      }
+    }
+  }
 }
 
 ////////////////////////////////////////////////////////////////

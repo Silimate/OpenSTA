@@ -6,7 +6,7 @@ read_verilog sdc_strip_escaped_bus.v
 link_design sdc_strip_escaped_bus
 create_clock -name clk -period 1000
 
-# sta_strip_escaped_bus 0: should produce errors for { a } and { y }
+# sta_strip_escaped_bus 0: should produce warnings for { a } and { y }
 set sta_strip_escaped_bus 0
 set_input_delay -clock clk 3 { a }
 set_output_delay -clock clk 3 { y }

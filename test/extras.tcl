@@ -1,5 +1,5 @@
 read_liberty ../examples/sky130hd_tt.lib.gz
-read_verilog ../examples/gcd_sky130hd.v
+read_verilog ../examples/gcd_sky130hd.v.gz
 link_design gcd
 
 set_dont_use sky130_fd_sc_hd__a2111o_1

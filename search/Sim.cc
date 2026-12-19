@@ -51,6 +51,9 @@ logicNot(LogicValue value);
 static const Pin *
 findDrvrPin(const Pin *pin,
             Network *network);
+static bool
+arcEdgesMatch(const TimingArcSet *arc_set,
+              const TimingArcSet *cond_set);
 
 Sim::Sim(StaState *sta) :
   StaState(sta),
@@ -344,14 +347,21 @@ void
 Sim::propagateFromInvalidDrvrsToLoads()
 {
   for (const Pin *drvr_pin : invalid_drvr_pins_) {
-    LogicValue value = const_func_pins_.contains(drvr_pin)
-        ? pinConstFuncValue(drvr_pin)
-        : simValue(drvr_pin);
+    if (const_func_pins_.contains(drvr_pin))
+      setPinValue(drvr_pin, pinConstFuncValue(drvr_pin));
+    LogicValue value = simValue(drvr_pin);
     PinConnectedPinIterator *load_iter = network_->connectedPinIterator(drvr_pin);
     while (load_iter->hasNext()) {
       const Pin *load_pin = load_iter->next();
-      if (load_pin != drvr_pin && network_->isLoad(load_pin))
+      if (load_pin != drvr_pin && network_->isLoad(load_pin)) {
         setPinValue(load_pin, value);
+        // A clock gate counts a test pin only when it has a driver
+        // (clockGateOutValue), so the gate is evaluated again even when the
+        // test pin value is unchanged.
+        const LibertyPort *port = network_->libertyPort(load_pin);
+        if (port && port->isClockGateTest())
+          eval_queue_.push(network_->instance(load_pin));
+      }
     }
     delete load_iter;
   }
@@ -428,6 +438,8 @@ Sim::deletePinBefore(const Pin *pin)
   invalid_load_pins_.erase(pin);
   invalid_drvr_pins_.erase(pin);
   invalid_insts_.insert(network_->instance(pin));
+  if (incremental_ && network_->isDriver(pin))
+    invalidateClockGateTestLoads(pin);
 }
 
 void
@@ -435,8 +447,14 @@ Sim::connectPinAfter(const Pin *pin)
 {
   if (incremental_) {
     recordConstPinFunc(pin);
-    if (network_->isLoad(pin))
+    if (network_->isLoad(pin)) {
       invalid_load_pins_.insert(pin);
+      // The test pin value can stay unknown while the gated clock changes,
+      // so evaluate the instance again.
+      const LibertyPort *port = network_->libertyPort(pin);
+      if (port && port->isClockGateTest())
+        invalid_insts_.insert(network_->instance(pin));
+    }
     if (network_->isDriver(pin))
       invalid_drvr_pins_.insert(pin);
     valid_ = false;
@@ -451,9 +469,26 @@ Sim::disconnectPinBefore(const Pin *pin)
       invalid_load_pins_.insert(pin);
       removePropagatedValue(pin);
     }
-    if (network_->isDriver(pin))
+    if (network_->isDriver(pin)) {
       invalid_drvr_pins_.insert(pin);
+      invalidateClockGateTestLoads(pin);
+    }
   }
+}
+
+void
+Sim::invalidateClockGateTestLoads(const Pin *drvr_pin)
+{
+  PinConnectedPinIterator *pin_iter = network_->connectedPinIterator(drvr_pin);
+  while (pin_iter->hasNext()) {
+    const Pin *pin = pin_iter->next();
+    const LibertyPort *port = network_->libertyPort(pin);
+    if (port && port->isClockGateTest()) {
+      invalid_load_pins_.insert(pin);
+      removePropagatedValue(pin);
+    }
+  }
+  delete pin_iter;
 }
 
 void
@@ -633,7 +668,7 @@ Sim::evalInstance(const Instance *inst,
     Pin *pin = pin_iter->next();
     LibertyPort *port = network_->libertyPort(pin);
     if (port) {
-      PortDirection *dir = port->direction();
+      const PortDirection *dir = port->direction();
       if (dir->isAnyOutput()) {
         LogicValue value = LogicValue::unknown;
         FuncExpr *expr = port->function();
@@ -683,16 +718,35 @@ LogicValue
 Sim::clockGateOutValue(const Instance *inst)
 {
   LibertyCell *cell = network_->libertyCell(inst);
+  // The gated clock is 0 when the clock is 0, or when an enable is 0 and the
+  // driven test enables (if any) are all 0.
+  bool enable_zero = false;
+  bool test_zero = true;
   LibertyCellPortIterator port_iter(cell);
   while (port_iter.hasNext()) {
     LibertyPort *port = port_iter.next();
-    if (port->isClockGateClock() || port->isClockGateEnable()) {
-      Pin *gclk_pin = network_->findPin(inst, port);
-      if (gclk_pin && simValue(gclk_pin) == LogicValue::zero)
+    if (port->isClockGateClock() || port->isClockGateEnable()
+        || port->isClockGateTest()) {
+      Pin *pin = network_->findPin(inst, port);
+      bool zero = pin && simValue(pin) == LogicValue::zero;
+      if (port->isClockGateClock() && zero)
         return LogicValue::zero;
+      if (port->isClockGateEnable() && zero)
+        enable_zero = true;
+      if (port->isClockGateTest() && pin) {
+        PinSet *drvrs = network_->drivers(pin);
+        if ((drvrs && !drvrs->empty())
+            || simValue(pin) != LogicValue::unknown)
+          test_zero &= zero;
+      }
     }
   }
-  return LogicValue::unknown;
+  LogicValue value;
+  if (enable_zero && test_zero)
+    value = LogicValue::zero;
+  else
+    value = LogicValue::unknown;
+  return value;
 }
 
 void
@@ -704,12 +758,9 @@ Sim::setSimValue(const Pin *pin,
       sim_value_map_.erase(pin);
     else {
       sim_value_map_[pin] = value;
-      Vertex *vertex, *bidirect_drvr_vertex;
-      graph_->pinVertices(pin, vertex, bidirect_drvr_vertex);
-      if (vertex)
+      graph_->verticesApply(pin, [] (Vertex *vertex) {
         vertex->setHasSimValue(true);
-      if (bidirect_drvr_vertex)
-        bidirect_drvr_vertex->setHasSimValue(true);
+      });
     }
     if (observer_)
       observer_->valueChangeAfter(pin);
@@ -729,7 +780,7 @@ Sim::functionSense(const Instance *inst,
     if (to_port) {
       const FuncExpr *func = to_port->function();
       if (func) {
-        PortDirection *to_dir = to_port->direction();
+        const PortDirection *to_dir = to_port->direction();
         if (to_dir->isAnyTristate()) {
           FuncExpr *tri_func = to_port->tristateEnable();
           if (tri_func) {
@@ -831,13 +882,29 @@ Sim::isDisabledCond(Edge *edge,
     LibertyPort *to_port = network_->libertyPort(to_pin);
     for (TimingArcSet *cond_set : cell->timingArcSets(from_port, to_port)) {
       FuncExpr *cond = cond_set->cond();
-      if (cond && evalExpr(cond, inst) == LogicValue::one) {
+      if (cond
+          && evalExpr(cond, inst) == LogicValue::one
+          && arcEdgesMatch(arc_set, cond_set)) {
         disable_cond = cond;
         is_disabled = true;
         break;
       }
     }
   }
+}
+
+// asap7 ICG cells like ICGx1_ASAP7_75t_R have broken conditional timing arcs
+// that only have one rise/fall edge. If the condition is true, disabling the
+// default timing arcs blocks a rise/fall edge, breaking downstream timing.
+static bool
+arcEdgesMatch(const TimingArcSet *arc_set,
+              const TimingArcSet *cond_set)
+{
+  for (const RiseFall *rf : RiseFall::range()) {
+    if (arc_set->arcTo(rf) && !cond_set->arcTo(rf))
+      return false;
+  }
+  return true;
 }
 
 bool

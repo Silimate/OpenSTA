@@ -446,10 +446,6 @@ proc parse_scene { keys_var } {
   upvar 1 $keys_var keys
 
   set scene_arg ""
-  # compabibility 05/29/2025
-  if { [info exists keys(-corner)] } {
-    set scene_arg $keys(-corner)
-  }
   if { [info exists keys(-scene)] } {
     set scene_arg $keys(-scene)
   }
@@ -484,10 +480,6 @@ proc parse_scene_required { keys_var } {
   if { [info exists keys(-scene)] } {
     set scene_name $keys(-scene)
   }
-  # compabibility 05/29/2025
-  if { [info exists keys(-corner)] } {
-    set scene_name $keys(-corner)
-  }
   if { $scene_name != "" } {
     set scene [find_scene $scene_name]
     if { $scene == "NULL" } {
@@ -507,10 +499,6 @@ proc parse_scene_or_default { keys_var } {
   if { [info exists keys(-scene)] } {
     set scene_name $keys(-scene)
   }
-  # compabibility 05/29/2025
-  if { [info exists keys(-corner)] } {
-    set scene_name $keys(-corner)
-  }
   if { $scene_name != "" } {
     set scene [find_scene $scene_name]
     if { $scene == "NULL" } {
@@ -523,17 +511,13 @@ proc parse_scene_or_default { keys_var } {
   }
 }
 
-# If -scene/-corner return scene, else return NULL.
+# If -scene return scene, else return NULL.
 proc parse_scene_or_null { keys_var } {
   upvar 1 $keys_var keys
 
   set scene_name ""
   if { [info exists keys(-scene)] } {
     set scene_name $keys(-scene)
-  }
-  # compabibility 05/29/2025
-  if { [info exists keys(-corner)] } {
-    set scene_name $keys(-corner)
   }
   if { $scene_name != "" } {
     set scene [find_scene $scene_name]
@@ -547,29 +531,23 @@ proc parse_scene_or_null { keys_var } {
   }
 }
 
-# If -scenes/-corner return scenes, else return default scene.
+# If -scenes return scenes, else return default scene.
 proc parse_scenes_or_default { keys_var } {
   upvar 1 $keys_var keys
 
   if { [info exists keys(-scenes)] } {
     return [find_scenes $keys(-scenes)]
-  } elseif { [info exists keys(-corner)] } {
-    # compabibility 05/29/2025
-    return [find_scenes $keys(-corner)]
   } else {
     return [cmd_scene]
   }
 }
 
-# If -scenes/-corner return scenes, else return all scenes.
+# If -scenes return scenes, else return all scenes.
 proc parse_scenes_or_all { keys_var } {
   upvar 1 $keys_var keys
 
   if { [info exists keys(-scenes)] } {
     return [find_scenes $keys(-scenes)]
-  } elseif { [info exists keys(-corner)] } {
-    # compabibility 05/29/2025
-    return [find_scenes $keys(-corner)]
   } else {
     return [scenes]
   }
@@ -969,14 +947,22 @@ proc get_port_pin_arg { arg_name arg warn_error {fold_names 0} } {
   return $pin
 }
 
+proc get_port_pins_warn { arg_name arglist } {
+  return [get_port_pins_warn_error $arg_name $arglist "warn"]
+}
+
 proc get_port_pins_error { arg_name arglist } {
+  return [get_port_pins_warn_error $arg_name $arglist "error"]
+}
+
+proc get_port_pins_warn_error { arg_name arglist warn_error } {
   set pins {}
   # Copy backslashes that will be removed by foreach_in_collection.
   set arglist [string map {\\ \\\\} $arglist]
   foreach_in_collection arg $arglist {
     if {[sizeof_collection $arg] > 1} {
       # Embedded list.
-      set pins [add_to_collection $pins [get_port_pins_error $arg_name $arg]]
+      set pins [add_to_collection $pins [get_port_pins_warn_error $arg_name $arg $warn_error]]
     } elseif { [is_object $arg] } {
       set object_type [object_type $arg]
       if { $object_type == "Pin" } {
@@ -985,14 +971,14 @@ proc get_port_pins_error { arg_name arglist } {
         # Convert port to pin.
         lappend pins [get_port_pin $arg]
       } else {
-        sta_error 131 "$arg_name type '$object_type' is not a pin or port."
+        sta_warn_error 131 $warn_error "$arg_name type '$object_type' is not a pin or port."
       }
     } elseif { $arg != {} } {
       set arg_pins [get_ports_or_pins $arg]
       if { [sizeof_collection $arg_pins] > 0 } {
         set pins [add_to_collection $pins $arg_pins]
       } else {
-        sta_error 132 "pin '$arg' not found."
+        sta_warn_error 132 $warn_error "pin '$arg' not found."
       }
     }
   }

@@ -40,14 +40,17 @@
 #include "DisabledPorts.hh"
 #include "ExceptionPath.hh"
 #include "Format.hh"
+#include "Graph.hh"
 #include "InputDrive.hh"
 #include "Liberty.hh"
 #include "MinMax.hh"
 #include "Network.hh"
+#include "NetworkCmp.hh"
 #include "PortDelay.hh"
 #include "PortExtCap.hh"
 #include "Sdc.hh"
 #include "Sta.hh"
+#include "TimingArc.hh"
 #include "Transition.hh"
 #include "Wireload.hh"
 
@@ -138,6 +141,7 @@ private:
   void writeLoads();
   void writeDerating();
   void writeDesignRules();
+  void writeAnnotations();
 
   void writeException(ExceptionPath *exception);
   void writeExceptionPts(ExceptionPath *exception);
@@ -155,6 +159,7 @@ private:
   void putCell(const Cell *cell);
   void putLibertyCell(const LibertyCell *cell);
   void putLibertyPort(const LibertyPort *port);
+  void putTimingArc(const TimingArc *arc);
   void putClock(const Clock *clk);
   void putPinSet(const PinSet *pins);
   void putNetSet(const NetSet *nets);
@@ -221,6 +226,26 @@ DbSdcWriter::putLibertyPort(const LibertyPort *port)
 {
   putLibertyCell(port ? port->libertyCell() : nullptr);
   writer_.putStr(port ? port->name() : "");
+}
+
+// Same arc set identity as the graph section: the wire singleton, or a cell
+// plus the set's position in the cell's timing arc sets.
+void
+DbSdcWriter::putTimingArc(const TimingArc *arc)
+{
+  const TimingArcSet *arc_set = arc->set();
+  bool is_wire = arc_set->isWire();
+  writer_.putBool(is_wire);
+  if (!is_wire) {
+    const LibertyCell *cell = arc_set->libertyCell();
+    putLibertyCell(cell);
+    const TimingArcSetSeq &arc_sets = cell->timingArcSets();
+    auto itr = std::find(arc_sets.begin(), arc_sets.end(), arc_set);
+    if (itr == arc_sets.end())
+      throw DbCorrupt("stadb sdc timing arc set is not owned by its cell");
+    writer_.putU32(static_cast<uint32_t>(itr - arc_sets.begin()));
+  }
+  writer_.putU32(static_cast<uint32_t>(arc->index()));
 }
 
 void
@@ -1031,6 +1056,48 @@ DbSdcWriter::writeDesignRules()
 }
 
 void
+DbSdcWriter::writeAnnotations()
+{
+  // Both maps hash on pin ids, which change across restores, so sort by name
+  // before writing for a stable byte stream.
+  PinPathNameLess pin_less(network_);
+  PinSeq pins;
+  for (const auto &[pin, values] : sdc_->annotated_slews_)
+    pins.push_back(pin);
+  std::sort(pins.begin(), pins.end(), pin_less);
+  for (const Pin *pin : pins) {
+    kind(DbSdcKind::annotated_slew);
+    putPin(pin);
+    putRiseFallMinMax(sdc_->annotated_slews_.find(pin)->second);
+  }
+
+  std::vector<ArcAnnotationKey> keys;
+  for (const auto &[key, values] : sdc_->annotated_delays_)
+    keys.push_back(key);
+  std::sort(keys.begin(), keys.end(),
+            [&pin_less](const ArcAnnotationKey &key1,
+                        const ArcAnnotationKey &key2) {
+              if (key1.from != key2.from)
+                return pin_less(key1.from, key2.from);
+              if (key1.to != key2.to)
+                return pin_less(key1.to, key2.to);
+              const TimingArcSet *set1 = key1.arc->set();
+              const TimingArcSet *set2 = key2.arc->set();
+              if (set1 != set2)
+                return std::make_pair(set1->isWire(), set1->index())
+                  < std::make_pair(set2->isWire(), set2->index());
+              return key1.arc->index() < key2.arc->index();
+            });
+  for (const ArcAnnotationKey &key : keys) {
+    kind(DbSdcKind::annotated_delay);
+    putPin(key.from);
+    putPin(key.to);
+    putTimingArc(key.arc);
+    putRiseFallMinMax(sdc_->annotated_delays_.find(key)->second);
+  }
+}
+
+void
 DbSdcWriter::write()
 {
   writeEnvironment();
@@ -1045,6 +1112,7 @@ DbSdcWriter::write()
   writeLoads();
   writeDerating();
   writeDesignRules();
+  writeAnnotations();
   kind(DbSdcKind::end);
 }
 
@@ -1108,6 +1176,9 @@ private:
   void readFanoutLimitCell();
   void readLatchBorrowLimit();
   void readMinPulseWidth();
+  void readAnnotatedSlew();
+  void readAnnotatedDelay();
+  void setAnnotationFlags();
 
   ExceptionFrom *readExceptionFrom();
   ExceptionThruSeq *readExceptionThrus();
@@ -1123,6 +1194,7 @@ private:
   Cell *getCell();
   LibertyCell *getLibertyCell();
   LibertyPort *getLibertyPort();
+  const TimingArc *getTimingArc();
   Clock *getClock();
   PinSet *getPinSet();
   NetSet *getNetSet();
@@ -1135,12 +1207,14 @@ private:
   const RiseFall *getRiseFall();
 
   DbReader &reader_;
+  Sta *sta_;
   Sdc *sdc_;
   Network *network_;
 };
 
 DbSdcReader::DbSdcReader(DbReader &reader, Sta *sta) :
   reader_(reader),
+  sta_(sta),
   sdc_(sta->cmdSdc()),
   network_(sta->network())
 {
@@ -1253,6 +1327,28 @@ DbSdcReader::getLibertyPort()
     throw DbCorrupt(sta::format("stadb sdc liberty port {}/{} not found",
                                 cell->name(), port_name));
   return port;
+}
+
+const TimingArc *
+DbSdcReader::getTimingArc()
+{
+  TimingArcSet *arc_set;
+  if (reader_.getBool())
+    arc_set = TimingArcSet::wireTimingArcSet();
+  else {
+    LibertyCell *cell = dbCheck(getLibertyCell(), "timing arc cell");
+    uint32_t set_index = reader_.getU32();
+    const TimingArcSetSeq &arc_sets = cell->timingArcSets();
+    if (set_index >= arc_sets.size())
+      throw DbCorrupt(sta::format("stadb sdc arc set index {} out of range for {}",
+                                  set_index, cell->name()));
+    arc_set = arc_sets[set_index];
+  }
+  uint32_t arc_index = reader_.getU32();
+  if (arc_index >= arc_set->arcCount())
+    throw DbCorrupt(sta::format("stadb sdc arc index {} out of range",
+                                arc_index));
+  return arc_set->findTimingArc(arc_index);
 }
 
 Clock *
@@ -2294,12 +2390,71 @@ DbSdcReader::readMinPulseWidth()
 }
 
 void
+DbSdcReader::readAnnotatedSlew()
+{
+  const Pin *pin = dbCheck(getPin(), "annotated slew pin");
+  RiseFallMinMax slews = getRiseFallMinMax();
+  for (const RiseFall *rf : RiseFall::range()) {
+    for (const MinMax *min_max : MinMax::range()) {
+      float value;
+      bool exists;
+      slews.value(rf, min_max, value, exists);
+      if (exists)
+        sdc_->setAnnotatedSlew(pin, rf->asRiseFallBoth(), min_max->asMinMaxAll(),
+                               value);
+    }
+  }
+}
+
+void
+DbSdcReader::readAnnotatedDelay()
+{
+  const Pin *from_pin = dbCheck(getPin(), "annotated delay from pin");
+  const Pin *to_pin = dbCheck(getPin(), "annotated delay to pin");
+  const TimingArc *arc = getTimingArc();
+  RiseFallMinMax delays = getRiseFallMinMax();
+  // Restored as written: setAnnotatedDelay derives rise/fall from the arc, so
+  // replaying one value at a time is not exact for arcs without a rise/fall
+  // to-transition.
+  if (delays.hasValue())
+    sdc_->annotated_delays_[{from_pin, to_pin, arc}] = delays;
+}
+
+// The graph section restores vertex slew annotation flags but not edge delay
+// annotation flags, and the graph can also be built before this section ends,
+// so both are set from the restored maps once every record is in.
+void
+DbSdcReader::setAnnotationFlags()
+{
+  Graph *graph = sta_->graph();
+  if (graph) {
+    for (const auto &[pin, values] : sdc_->annotated_slews_)
+      graph->verticesApply(pin, [](Vertex *vertex) {
+        vertex->setSlewAnnotated(true);
+      });
+    for (const auto &[key, values] : sdc_->annotated_delays_) {
+      graph->verticesApply(key.from, [graph, &key](Vertex *from_vertex) {
+        VertexOutEdgeIterator edge_iter(from_vertex, graph);
+        while (edge_iter.hasNext()) {
+          Edge *edge = edge_iter.next();
+          if (edge->to(graph)->pin() == key.to
+              && edge->timingArcSet() == key.arc->set())
+            edge->setDelayAnnotated(true);
+        }
+      });
+    }
+  }
+}
+
+void
 DbSdcReader::read()
 {
   for (;;) {
     uint8_t tag = reader_.getU8();
     switch (static_cast<DbSdcKind>(tag)) {
-    case DbSdcKind::end: return;
+    case DbSdcKind::end:
+      setAnnotationFlags();
+      return;
     case DbSdcKind::analysis_type: readAnalysisType(); break;
     case DbSdcKind::operating_conditions: readOperatingConditions(); break;
     case DbSdcKind::voltage: readVoltage(); break;
@@ -2358,6 +2513,8 @@ DbSdcReader::read()
     case DbSdcKind::max_leakage_power:
       sdc_->setMaxLeakagePower(reader_.getF32());
       break;
+    case DbSdcKind::annotated_slew: readAnnotatedSlew(); break;
+    case DbSdcKind::annotated_delay: readAnnotatedDelay(); break;
     default:
       throw DbCorrupt(sta::format("stadb sdc record kind {} unknown", tag));
     }

@@ -2,7 +2,7 @@
 # get_pins/get_cells of missing objects become an empty Tcl list, and
 # tclListSeqPtr returns nullptr when argc == 0.
 read_liberty ../examples/sky130hd_tt.lib.gz
-read_verilog ../examples/gcd_sky130hd.v
+read_verilog ../examples/gcd_sky130hd.v.gz
 link_design gcd
 create_clock -name clk -period 10 [get_ports clk]
 
