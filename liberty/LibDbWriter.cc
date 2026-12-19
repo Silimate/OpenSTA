@@ -472,6 +472,7 @@ LibWriter::writeCell(LibertyCell *cell)
   w_.boolean(cell->interfaceTiming());
   w_.str(cell->footprint());
   w_.str(cell->userFunctionClass());
+  w_.str(cell->retentionCell());
   w_.f32(cell->ocvArcDepth());
   // Needed so finish() can rebuild latch_enables_ from reloaded roles.
   w_.boolean(cell->hasInferedRegTimingArcs());

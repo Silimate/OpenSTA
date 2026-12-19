@@ -357,7 +357,8 @@ void
 GraphDelayCalc::findDelays(Level level)
 {
   Stats stats(debug_, report_);
-  int dcalc_count = 0;
+  dcalc_edge_count_ = 0;
+  dcalc_check_count_ = 0;
   debugPrint(debug_, "delay_calc", 1, "find delays to level {}", level);
   if (!delays_seeded_) {
     iter_->clear();
@@ -371,9 +372,11 @@ GraphDelayCalc::findDelays(Level level)
 
   if (!iter_->empty()) {
     FindVertexDelays visitor(this);
-    dcalc_count += iter_->visitParallel(level, &visitor);
+    iter_->visitParallel(level, &visitor);
   }
-  if (dcalc_count > 0 && observer_)
+  if (observer_
+      && (dcalc_edge_count_ > 0
+          || dcalc_check_count_ > 0))
     observer_->delaysChanged();
 
   // Timing checks require slews at both ends of the arc,
@@ -387,7 +390,8 @@ GraphDelayCalc::findDelays(Level level)
   invalid_latch_edges_.clear();
 
   delays_exist_ = true;
-  debugPrint(debug_, "delay_calc", 1, "found {} delays", dcalc_count);
+  debugPrint(debug_, "dcalc_count", 1, "found {} edge delays", dcalc_edge_count_);
+  debugPrint(debug_, "dcalc_count", 1, "found {} check delays", dcalc_check_count_);
   stats.report("Delay calc");
 }
 
@@ -1071,6 +1075,7 @@ GraphDelayCalc::findDriverEdgeDelays(Vertex *drvr_vertex,
     observer_->delayChangedFrom(from_vertex);
     observer_->delayChangedFrom(drvr_vertex);
   }
+  dcalc_edge_count_++;
   return delay_changed;
 }
 
@@ -1810,6 +1815,7 @@ GraphDelayCalc::findCheckEdgeDelays(Edge *edge,
     }
   }
 
+  dcalc_check_count_++;
   if (delay_changed && observer_)
     observer_->checkDelayChangedTo(to_vertex);
 }

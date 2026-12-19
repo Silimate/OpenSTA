@@ -152,6 +152,7 @@ record_public_tests {
   dcalc_cond_disabled_slew
   dcalc_incr_annotated_load_slew
   dcalc_incr_out_to_out_arc
+  dcalc_period_pulse_width
   define_scene_conflicting_args
   delay_calc_no_inv
   get_ports_not_found
@@ -208,6 +209,7 @@ record_public_tests {
   liberty_statetable_latch
   liberty_write_escaped_names
   liberty_retain
+  liberty_retention_cell
   make_concrete_parasitics_leak
   max_power_area
   multicycle_path_through_list
@@ -237,6 +239,7 @@ record_public_tests {
   prima_singular
   read_saif_null_instance
   read_sdc_gzip
+  read_sdf_width
   read_spef_twice
   remove_input_delay
   report_checks_sorted
@@ -254,6 +257,9 @@ record_public_tests {
   sdc_pin_delete
   sdc_strip_escaped_bus
   sdc_write_rise_fall_min_max
+  sdf_incr_check1
+  sdf_incr_check2
+  sdf_incr_check3
   set_path_margin1
   set_path_margin2
   set_path_margin3

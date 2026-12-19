@@ -529,6 +529,7 @@ LibLoader::readCellBody(LibertyCell *cell)
   cell->setInterfaceTiming(r_.boolean());
   cell->setFootprint(r_.str());
   cell->setUserFunctionClass(r_.str());
+  cell->setRetentionCell(r_.str());
   cell->setOcvArcDepth(r_.f32());
   cell->setHasInferedRegTimingArcs(r_.boolean());
   cell->setClockGateType(static_cast<ClockGateType>(r_.u8()));
