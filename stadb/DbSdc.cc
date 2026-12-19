@@ -28,6 +28,7 @@
 #include <string>
 #include <vector>
 
+#include "ClkNetwork.hh"
 #include "Clock.hh"
 #include "ClockGatingCheck.hh"
 #include "ClockGroups.hh"
@@ -44,6 +45,7 @@
 #include "InputDrive.hh"
 #include "Liberty.hh"
 #include "MinMax.hh"
+#include "Mode.hh"
 #include "Network.hh"
 #include "NetworkCmp.hh"
 #include "PortDelay.hh"
@@ -487,16 +489,6 @@ DbSdcWriter::writeClockAttrs()
         }
       }
     }
-    if (clk->isPropagated()) {
-      kind(DbSdcKind::propagated_clock_pin);
-      putClock(clk);
-      putPin(nullptr);
-    }
-  }
-  for (const Pin *pin : sdc_->propagated_clk_pins_) {
-    kind(DbSdcKind::propagated_clock_pin);
-    putClock(nullptr);
-    putPin(pin);
   }
 
   for (const auto &[pin, uncertainties] : sdc_->pin_clk_uncertainty_map_) {
@@ -517,6 +509,18 @@ DbSdcWriter::writeClockAttrs()
     putClock(latency->clock());
     putPin(latency->pin());
     putRiseFallMinMax(latency->delays());
+  }
+  for (Clock *clk : sdc_->clocks()) {
+    if (clk->isPropagated()) {
+      kind(DbSdcKind::propagated_clock_pin);
+      putClock(clk);
+      putPin(nullptr);
+    }
+  }
+  for (const Pin *pin : sdc_->propagated_clk_pins_) {
+    kind(DbSdcKind::propagated_clock_pin);
+    putClock(nullptr);
+    putPin(pin);
   }
   for (ClockInsertion *insertion : sdc_->clockInsertions()) {
     kind(DbSdcKind::clock_insertion);
@@ -2454,6 +2458,7 @@ DbSdcReader::read()
     switch (static_cast<DbSdcKind>(tag)) {
     case DbSdcKind::end:
       setAnnotationFlags();
+      sdc_->mode()->clkNetwork()->clkPinsInvalid();
       return;
     case DbSdcKind::analysis_type: readAnalysisType(); break;
     case DbSdcKind::operating_conditions: readOperatingConditions(); break;

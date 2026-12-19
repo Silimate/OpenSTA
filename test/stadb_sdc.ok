@@ -1,5 +1,6 @@
 sdc clocks matches: 1
 sdc assigned timing matches: 1
+sdc propagated clock timing matches: 1
 sdc create_clock matches: 1
 sdc create_generated_clock matches: 1
 sdc current_design matches: 1
