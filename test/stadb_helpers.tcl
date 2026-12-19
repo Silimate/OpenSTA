@@ -321,6 +321,15 @@ proc stadb_dump_clock { clk } {
   }
 }
 
+proc stadb_dump_edge_delays { from to } {
+  foreach_in_collection edge [get_timing_edges -from $from -to $to] {
+    set name [get_property $edge full_name]
+    foreach prop {delay_max_rise delay_max_fall delay_min_rise delay_min_fall} {
+      puts "sdc edge $name $prop [stadb_prop $edge $prop]"
+    }
+  }
+}
+
 proc stadb_dump_pin_timing { pin } {
   set name [get_full_name $pin]
   foreach prop {arrival_max_rise arrival_max_fall arrival_min_rise \
