@@ -112,6 +112,8 @@ genyacc(
 tcl_srcs = [
     "tcl/Init.tcl",
     "tcl/Util.tcl",
+    "tcl/Collections.tcl",
+    "tcl/Extras.tcl",
     "tcl/CmdArgs.tcl",
     "tcl/CmdUtil.tcl",
     "tcl/Property.tcl",
@@ -131,6 +133,7 @@ tcl_srcs = [
     "sdf/Sdf.tcl",
     "search/Search.tcl",
     "spice/WriteSpice.tcl",
+    "stadb/StaDb.tcl",
     "verilog/Verilog.tcl",
 ]
 
@@ -220,6 +223,8 @@ filegroup(
         "search/Property.i",
         "search/Search.i",
         "spice/WriteSpice.i",
+        "stadb/StaDb.i",
+        "tcl/Collections.i",
         "tcl/Exception.i",
         "tcl/StaTclTypes.i",
         "util/Util.i",
@@ -294,6 +299,8 @@ cc_library(
             "search/*.hh",
             "spice/*.cc",
             "spice/*.hh",
+            "stadb/*.cc",
+            "stadb/*.hh",
             "tcl/*.cc",
             "util/*.cc",
             "util/*.hh",

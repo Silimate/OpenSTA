@@ -86,6 +86,7 @@ STADB_RECORD(DbTableModelRec, STADB_REC_TABLE_MODEL)
   X(f32, ocv_arc_depth)                 \
   X(sid, footprint)                     \
   X(sid, user_function_class)           \
+  X(sid, retention_cell)                \
   X(b, leakage_power_exists)            \
   X(f32, leakage_power)
 
@@ -107,6 +108,7 @@ STADB_RECORD(DbCellRec, STADB_REC_CELL)
   X(b, is_latch_output)            \
   X(b, is_clk_gate_clk)            \
   X(b, is_clk_gate_enable)         \
+  X(b, is_clk_gate_test)           \
   X(b, is_clk_gate_out)            \
   X(b, is_pll_feedback)            \
   X(b, is_switch)                  \

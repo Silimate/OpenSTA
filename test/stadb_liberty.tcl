@@ -87,3 +87,33 @@ sta::write_liberty \[get_libs *\] $fid_cold" lib_fc
 stadb_run "read_sta_db $fid_file
 sta::write_liberty \[get_libs *\] $fid_warm" lib_fr
 stadb_check_files "liberty fidelity write_liberty" $fid_cold $fid_warm
+
+# clock_gate_test_pin, through the activity of clock gates with a test enable.
+set te_file [make_result_file "stadb_liberty.te.stadb"]
+set te_build {read_liberty asap7_small.lib.gz
+read_liberty asap7_seq.lib.gz
+read_verilog power_clock_gate_test_enable.v
+link_design power_clock_gate_test_enable
+create_clock -name clk -period 100 [get_ports clk]
+set_power_activity -input_ports {en te} -activity 0.1 -duty 0.5
+set_case_analysis 0 [get_ports en]}
+set te_dump {set_power_activity -input_ports {en te} -activity 0.1 -duty 0.5
+puts "liberty cg0 [get_property [get_pins cg0/GCLK] activity]"
+puts "liberty cg1 [get_property [get_pins cg1/GCLK] activity]"}
+stadb_run "$te_build
+write_sta_db $te_file" lib_tew
+set cold_te [stadb_run "$te_build
+$te_dump" lib_tec]
+set warm_te [stadb_run "read_sta_db $te_file
+$te_dump" lib_ter]
+stadb_check "liberty clock gate test pin" $cold_te $warm_te
+
+set ret_file [make_result_file "stadb_liberty.ret.stadb"]
+set ret_cold [make_result_file "stadb_liberty.ret.cold.lib"]
+set ret_warm [make_result_file "stadb_liberty.ret.warm.lib"]
+stadb_run "read_liberty liberty_retention_cell.lib
+write_sta_db $ret_file
+sta::write_liberty test_retention_cell $ret_cold" lib_rw
+stadb_run "read_sta_db $ret_file
+sta::write_liberty test_retention_cell $ret_warm" lib_rr
+stadb_check_files "liberty retention cell" $ret_cold $ret_warm

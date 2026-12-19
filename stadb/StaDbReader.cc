@@ -401,6 +401,7 @@ DbLibertyReader::readPortAttrs(LibertyPort *lib_port)
   lib_port->setIsLatchOutput(rec.is_latch_output);
   lib_port->setIsClockGateClock(rec.is_clk_gate_clk);
   lib_port->setIsClockGateEnable(rec.is_clk_gate_enable);
+  lib_port->setIsClockGateTest(rec.is_clk_gate_test);
   lib_port->setIsClockGateOut(rec.is_clk_gate_out);
   lib_port->setIsPllFeedback(rec.is_pll_feedback);
   lib_port->setIsSwitch(rec.is_switch);
@@ -667,6 +668,7 @@ DbLibertyReader::readCell(LibertyLibrary *library)
   cell->setOcvArcDepth(rec.ocv_arc_depth);
   cell->setFootprint(reader_.strings()->string(rec.footprint));
   cell->setUserFunctionClass(reader_.strings()->string(rec.user_function_class));
+  cell->setRetentionCell(reader_.strings()->string(rec.retention_cell));
   if (rec.leakage_power_exists)
     cell->setLeakagePower(rec.leakage_power);
 
@@ -749,6 +751,7 @@ DbLibertyReader::readCellBody(LibertyCell *cell)
     test_cell->setFootprint(reader_.strings()->string(rec.footprint));
     test_cell->setUserFunctionClass(
         reader_.strings()->string(rec.user_function_class));
+    test_cell->setRetentionCell(reader_.strings()->string(rec.retention_cell));
     if (rec.leakage_power_exists)
       test_cell->setLeakagePower(rec.leakage_power);
     cell->setTestCell(test_cell);

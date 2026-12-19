@@ -1,0 +1,9 @@
+original
+   0.500    0.795 ^ u1/Z (BUF_X1)
+  -0.300    9.700   library setup time
+replaced
+   0.500    0.809 ^ u1/Z (BUF_X4)
+  -0.300    9.700   library setup time
+unset
+   0.072    0.315 v u1/Z (BUF_X4)
+  -0.166    9.834   library setup time

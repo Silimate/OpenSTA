@@ -141,6 +141,7 @@ record_example_tests {
 }
 
 record_public_tests {
+  assigned_delay_replace_cell
   all_inputs_filters
   bidirect_pad_fanout
   case_insensitive_matching
@@ -213,6 +214,7 @@ record_public_tests {
   make_concrete_parasitics_leak
   max_power_area
   multicycle_path_through_list
+  noise_delay_settings
   non_seq_timing
   package_require
   path_dedup_same_delay
