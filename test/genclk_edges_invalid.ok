@@ -1,0 +1,10 @@
+Warning 1346: genclk_edges_invalid.lib line 22, cell GEN_TWO generated_clock gen_two ignored, edges size must be odd and at least 3.
+Warning 1346: genclk_edges_invalid.lib line 43, cell GEN_FOUR generated_clock gen_four ignored, edges size must be odd and at least 3.
+Clock                   Period          Waveform
+----------------------------------------------------
+clk                      10.00        0.00      5.00
+u_three/CLK_OUT          20.00        0.00     10.00 (generated)
+Clock                   Period          Waveform
+----------------------------------------------------
+clk                      10.00        0.00      5.00
+u_three/CLK_OUT          20.00        0.00     10.00 (generated)

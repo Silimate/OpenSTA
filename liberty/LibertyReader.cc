@@ -3027,6 +3027,12 @@ LibertyReader::readGeneratedClock(LibertyCell *cell,
         getAttrBool(invert_attr, invert, exists);
 
       IntSeq edges = readGeneratedClockEdges(gen_clk_group);
+      if (!edges.empty() && (edges.size() < 3 || edges.size() % 2 == 0)) {
+        warn(1346, gen_clk_group,
+             "cell {} generated_clock {} ignored, edges size must be odd and at least 3.",
+             cell->name(), name);
+        return;
+      }
       FloatSeq edge_shifts = readGeneratedClockShifts(gen_clk_group);
       cell->makeLibertyGenClk(name.c_str(),
                               clock_pin.c_str(),

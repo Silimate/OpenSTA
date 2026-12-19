@@ -172,6 +172,7 @@ record_public_tests {
   filter_expr_defined
   filter_expr_to_postfix
   genclk
+  genclk_edges_invalid
   genclk_edges_redefine
   genclk_timing
   generated_clock_shared_pin
