@@ -286,6 +286,7 @@ record_public_tests {
   spef_delete_instance
   spef_escaped_names
   spef_disconnect_pin
+  spef_disconnect_hier_pin
   sta_cmd_unknown
   stadb
   stadb_cmds

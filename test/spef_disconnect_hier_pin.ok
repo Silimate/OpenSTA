@@ -1,0 +1,112 @@
+Library: NangateOpenCellLibrary
+Cell: BUF_X1
+Arc sense: positive_unate
+Arc type: combinational
+A ^ -> Z ^
+Pi model C2=1.06 Rpi=0.13 C1=3.89, Ceff=4.85
+P = 1.00 V = 1.10 T = 25.00
+------- input_net_transition = 0.00
+|       total_output_net_capacitance = 4.85
+|        3.79     7.58
+v      --------------------
+0.00 | 0.02     0.03
+0.00 | 0.03     0.03
+Table value = 0.03
+PVT scale factor = 1.00
+Delay = 0.03
+
+------- input_net_transition = 0.00
+|       total_output_net_capacitance = 4.85
+|        3.79     7.58
+v      --------------------
+0.00 | 0.01     0.02
+0.00 | 0.01     0.02
+Table value = 0.01
+PVT scale factor = 1.00
+Slew = 0.01
+Driver waveform slew = 0.01
+
+.............................................
+
+A v -> Z v
+Pi model C2=1.06 Rpi=0.13 C1=3.69, Ceff=4.61
+P = 1.00 V = 1.10 T = 25.00
+------- input_net_transition = 0.00
+|       total_output_net_capacitance = 4.61
+|        3.79     7.58
+v      --------------------
+0.00 | 0.03     0.03
+0.00 | 0.03     0.03
+Table value = 0.03
+PVT scale factor = 1.00
+Delay = 0.03
+
+------- input_net_transition = 0.00
+|       total_output_net_capacitance = 4.61
+|        3.79     7.58
+v      --------------------
+0.00 | 0.01     0.01
+0.00 | 0.01     0.01
+Table value = 0.01
+PVT scale factor = 1.00
+Slew = 0.01
+Driver waveform slew = 0.01
+
+.............................................
+
+Library: NangateOpenCellLibrary
+Cell: BUF_X1
+Arc sense: positive_unate
+Arc type: combinational
+A ^ -> Z ^
+Pi model C2=1.09 Rpi=0.14 C1=2.88, Ceff=3.91
+P = 1.00 V = 1.10 T = 25.00
+------- input_net_transition = 0.00
+|       total_output_net_capacitance = 3.91
+|        3.79     7.58
+v      --------------------
+0.00 | 0.02     0.03
+0.00 | 0.03     0.03
+Table value = 0.02
+PVT scale factor = 1.00
+Delay = 0.02
+
+------- input_net_transition = 0.00
+|       total_output_net_capacitance = 3.91
+|        3.79     7.58
+v      --------------------
+0.00 | 0.01     0.02
+0.00 | 0.01     0.02
+Table value = 0.01
+PVT scale factor = 1.00
+Slew = 0.01
+Driver waveform slew = 0.01
+
+.............................................
+
+A v -> Z v
+Pi model C2=1.08 Rpi=0.13 C1=2.79, Ceff=3.79
+P = 1.00 V = 1.10 T = 25.00
+------- input_net_transition = 0.00
+|       total_output_net_capacitance = 3.79
+|        1.90     3.79
+v      --------------------
+0.00 | 0.02     0.03
+0.00 | 0.03     0.03
+Table value = 0.03
+PVT scale factor = 1.00
+Delay = 0.03
+
+------- input_net_transition = 0.00
+|       total_output_net_capacitance = 3.79
+|        1.90     3.79
+v      --------------------
+0.00 | 0.01     0.01
+0.00 | 0.01     0.01
+Table value = 0.01
+PVT scale factor = 1.00
+Slew = 0.01
+Driver waveform slew = 0.01
+
+.............................................
+

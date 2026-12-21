@@ -26,6 +26,7 @@
 
 #include <functional>
 #include <map>
+#include <mutex>
 #include <set>
 #include <string_view>
 #include <vector>
@@ -161,6 +162,7 @@ public:
   bool isGround(const Net *net) const override;
   NetPinIterator *pinIterator(const Net *net) const override;
   NetTermIterator *termIterator(const Net *net) const override;
+  const Net *highestConnectedNet(const Net *net) const override;
   void mergeInto(Net *net,
                  Net *into_net) override;
   Net *mergedInto(Net *net) override;
@@ -276,6 +278,10 @@ protected:
   Instance *top_instance_{nullptr};
   // Bumped when an instance or net is made, deleted or merged.
   uint64_t name_edit_count_{0};
+  // Each net's highest connected net; hierarchy edits clear it.
+  mutable std::map<const Net*, const Net*> highest_net_map_;
+  // Parallel delay calculation looks up highest nets.
+  mutable std::mutex highest_net_lock_;
   NetSet constant_nets_[2]{NetSet(this), NetSet(this)};  // LogicValue::zero/one
   LinkNetworkFunc link_func_;
   CellNetworkViewMap cell_network_view_map_;

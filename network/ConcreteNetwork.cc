@@ -31,6 +31,7 @@
 #include "ConcreteLibrary.hh"
 #include "Error.hh"
 #include "Liberty.hh"
+#include "Mutex.hh"
 #include "Network.hh"
 #include "PatternMatch.hh"
 #include "PortDirection.hh"
@@ -1187,6 +1188,22 @@ ConcreteNetwork::termIterator(const Net *net) const
   return new ConcreteNetTermIterator(cnet);
 }
 
+const Net *
+ConcreteNetwork::highestConnectedNet(const Net *net) const
+{
+  LockGuard lock(highest_net_lock_);
+  const Net *highest_net = findKey(highest_net_map_, net);
+  if (highest_net == nullptr) {
+    highest_net = Network::highestConnectedNet(net);
+    // Every net connected to net has the same highest net.
+    NetSet nets(this);
+    connectedNets(net, &nets);
+    for (const Net *net1 : nets)
+      highest_net_map_[net1] = highest_net;
+  }
+  return highest_net;
+}
+
 void
 ConcreteNetwork::mergeInto(Net *net,
                            Net *into_net)
@@ -1196,6 +1213,7 @@ ConcreteNetwork::mergeInto(Net *net,
   cnet->mergeInto(cinto_net);
   name_edit_count_++;
   clearNetDrvrPinMap();
+  highest_net_map_.clear();
 }
 
 Net *
@@ -1359,6 +1377,7 @@ ConcreteNetwork::makeTerm(Pin *pin,
   if (cnet)
     cnet->addTerm(cterm);
   cpin->term_ = cterm;
+  highest_net_map_.clear();
   return reinterpret_cast<Term*>(cterm);
 }
 
@@ -1414,6 +1433,9 @@ ConcreteNetwork::connectNetPin(ConcreteNet *cnet,
                                ConcretePin *cpin)
 {
   cnet->addPin(cpin);
+  // A hierarchical pin connects the nets above and below it.
+  if (cpin->term_)
+    highest_net_map_.clear();
 
   // If there are no terminals the net does not span hierarchy levels
   // and it is safe to incrementally update the drivers.
@@ -1459,6 +1481,8 @@ ConcreteNetwork::disconnectNetPin(ConcreteNet *cnet,
                                   ConcretePin *cpin)
 {
   cnet->deletePin(cpin);
+  if (cpin->term_)
+    highest_net_map_.clear();
 
   Pin *pin = reinterpret_cast<Pin*>(cpin);
   if (isDriver(pin)) {
@@ -1520,6 +1544,7 @@ ConcreteNetwork::deleteNet(Net *net)
     delete drvrs;
     net_drvr_pin_map_.erase(net);
   }
+  highest_net_map_.clear();
 
   ConcreteInstance *cinst = cnet->instance();
   cinst->deleteNet(cnet);
