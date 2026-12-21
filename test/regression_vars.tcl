@@ -275,6 +275,7 @@ record_public_tests {
   sim_incr_const_func_drvr
   slash_port_test
   source_path_spaces
+  spef_delete_instance
   spef_escaped_names
   sta_cmd_unknown
   stadb
