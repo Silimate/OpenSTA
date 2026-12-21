@@ -164,6 +164,7 @@ record_public_tests {
   disable_clock_gating_check_pin
   disable_clock_gating_check_port
   disable_clock_gating_check_sdc
+  disable_timing_hier_pin_reload
   disconnect_load_delay
   disconnect_mcp_pin
   dmp_two_pole_reduce
