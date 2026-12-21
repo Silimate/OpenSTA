@@ -208,6 +208,7 @@ record_public_tests {
   liberty_latch3
   latch_checks
   liberty_latch_write_binding
+  liberty_leakage_bad_when
   liberty_malformed_ports
   liberty_statetable_latch
   liberty_write_escaped_names
@@ -237,8 +238,12 @@ record_public_tests {
   power_clock_gate_test_enable
   power_delay_change
   power_leakage_when_output
+  power_seq_state_leakage
   power_slew_limit
   power_annotated_leaf
+  power_unannotated_output
+  power_highest_instances
+  power_test_cell_port
   prima3
   prima10
   prima_singular

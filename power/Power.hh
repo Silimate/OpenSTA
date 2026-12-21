@@ -97,6 +97,9 @@ public:
   void reportInstsJson(const InstanceSeq &insts,
                        const Scene *scene,
                        int digits);
+  void reportHighestInstsJson(size_t count,
+                              const Scene *scene,
+                              int digits);
   InstPowers highestInstPowers(size_t count,
                                const Scene *scene);
   InstPowers sortInstsByPower(const InstanceSeq &insts,
@@ -169,6 +172,8 @@ protected:
   void reportPowerInstJson(const Instance *inst,
                            const PowerResult &power,
                            int digits);
+  void reportInstPowersJson(const InstPowers &inst_pwrs,
+                            int digits);
 
   void ensureInstPowers();
   void findInstPowers();
@@ -218,11 +223,6 @@ protected:
   float clockDuty(const Clock *clk);
   LibertyPort *seqStatePort(const LibertyPort *port,
                             bool &invert);
-  bool measuredSeqDuty(const Instance *reg,
-                       const LibertyCell *test_cell,
-                       const Sequential &seq,
-                       const LibertyPort *output,
-                       float &duty);
   PwrActivity findSeqActivity(const Instance *inst,
 			      LibertyPort *port);
   float portVoltage(LibertyCell *cell,
@@ -235,10 +235,16 @@ protected:
                       const MinMax *min_max);
   void seedActivities(BfsFwdIterator &bfs);
   void seedRegOutputActivities(const Instance *reg,
-			       const LibertyCell *test_cell,
+                               const LibertyCell *test_cell,
 			       const Sequential &seq,
 			       LibertyPort *output,
 			       bool invert);
+  bool annotatedStateActivity(const Instance *reg,
+                              const LibertyCell *test_cell,
+                              const Sequential &seq,
+                              const LibertyPort *state,
+                              // Return value.
+                              PwrActivity &activity);
   void seedRegOutputActivities(const Instance *inst,
 			       BfsFwdIterator &bfs);
   void seedRegOutputActivities(const Instance *inst,

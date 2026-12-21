@@ -6918,6 +6918,15 @@ Sta::reportPowerInstsJson(const InstanceSeq &insts,
 }
 
 void
+Sta::reportPowerHighestInstsJson(size_t count,
+                                 const Scene *scene,
+                                 int digits)
+{
+  powerPreamble(scene);
+  power_->reportHighestInstsJson(count, scene, digits);
+}
+
+void
 Sta::powerPreamble(const Scene *scene)
 {
   ensureLibLinked();
