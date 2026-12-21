@@ -243,6 +243,7 @@ record_public_tests {
   power_seq_state_leakage
   power_slew_limit
   power_annotated_leaf
+  power_internal_when_default_output
   power_unannotated_output
   power_highest_instances
   power_test_cell_port
