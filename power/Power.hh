@@ -149,6 +149,7 @@ protected:
   void ensureActivities(const Scene *scene,
                         const Instance *inst = nullptr);
   bool annotatedLeaf(const Instance *inst);
+  bool clkActivityPropagated(const Pin *clk_pin);
   void findInstActivities(const Instance *inst);
   void setSeqActivity(const Instance *reg,
 		      LibertyPort *output,
@@ -266,6 +267,8 @@ protected:
   float launchClkPeriod(const Pin *pin);
   float maxPropagatedDensity(const Pin *pin);
   void seedFuncLessOutputActivities(BfsFwdIterator &bfs);
+  void seedFuncLessOutputActivities(const Instance *inst,
+                                    BfsFwdIterator &bfs);
   bool evalRegHoldActivity(const Instance *reg,
                            const Sequential &seq,
                            float clk_density,
