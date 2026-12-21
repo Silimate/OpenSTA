@@ -263,6 +263,7 @@ record_public_tests {
   report_json2
   reset_path
   sdc_compat
+  sdc_escaped_clock_names
   sdc_hpin_delete
   sdc_move_constraints
   sdc_move_hpin

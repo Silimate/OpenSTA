@@ -120,7 +120,8 @@ proc get_object_args { objects clks_var libcells_var libports_var \
       # Search for most general object type first.
       set matches {}
       if { $clks_var != {} } {
-        set matches [get_clocks -quiet $obj]
+        # Folded clock names are tried after the exact netlist names below.
+        set matches [get_clocks_exact $obj]
       }
       if { [sizeof_collection $matches] > 0 } {
         append_objects clks $matches
@@ -155,6 +156,13 @@ proc get_object_args { objects clks_var libcells_var libports_var \
                                $insts_var $ports_var $pins_var $nets_var]
                 } finally {
                   set_sdc_name_folding 1
+                }
+                if { !$found && $clks_var != {} } {
+                  set matches [get_clocks -quiet $obj]
+                  if { [sizeof_collection $matches] > 0 } {
+                    append_objects clks $matches
+                    set found 1
+                  }
                 }
                 if { !$found } {
                   set found [get_implicit_netlist_object_arg $obj \
@@ -1060,12 +1068,23 @@ proc get_clock_arg { arg_name arg error_proc } {
       $error_proc 138 "$arg_name arg value is a $object_type, not a clock."
     }
   } elseif { $arg != {} } {
-    set clk [find_clock $arg]
+    set clk [find_clock_sdc $arg]
     if { $clk == "NULL" } {
       $error_proc 138 "$arg_name arg '$arg' clock not found."
     }
   }
   return $clk
+}
+
+# get_clocks -quiet without name folding (sta_sdc_name_folding).
+proc get_clocks_exact { patterns } {
+  set folding [sdc_name_folding]
+  set_sdc_name_folding 0
+  try {
+    return [get_clocks -quiet $patterns]
+  } finally {
+    set_sdc_name_folding $folding
+  }
 }
 
 proc get_clocks_warn { arg_name arglist } {
