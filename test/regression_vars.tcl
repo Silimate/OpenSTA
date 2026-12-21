@@ -244,6 +244,7 @@ record_public_tests {
   power_annotated_leaf
   power_unannotated_output
   power_highest_instances
+  power_test_cell_port
   prima3
   prima10
   prima_singular
