@@ -3043,23 +3043,20 @@ LibertyReader::readGeneratedClock(LibertyCell *cell,
       if (invert_attr)
         getAttrBool(invert_attr, invert, exists);
 
-      IntSeq edges = readGeneratedClockEdges(gen_clk_group);
-      if (!edges.empty() && (edges.size() < 3 || edges.size() % 2 == 0)) {
-        warn(1346, gen_clk_group,
-             "cell {} generated_clock {} ignored, edges size must be odd and at least 3.",
-             cell->name(), name);
+      IntSeq edges;
+      if (!readGeneratedClockEdges(cell, gen_clk_group, name, edges))
         return;
-      }
       FloatSeq edge_shifts = readGeneratedClockShifts(gen_clk_group);
-      cell->makeLibertyGenClk(name.c_str(),
-                              clock_pin.c_str(),
-                              master_pin.empty() ? nullptr : master_pin.c_str(),
-                              divided_by,
-                              multiplied_by,
-                              duty_cycle,
-                              invert,
-                              edges.empty() ? nullptr : &edges,
-                              edge_shifts.empty() ? nullptr : &edge_shifts);
+      if (checkGeneratedClockEdges(cell, gen_clk_group, name, edges, edge_shifts))
+        cell->makeLibertyGenClk(name.c_str(),
+                                clock_pin.c_str(),
+                                master_pin.empty() ? nullptr : master_pin.c_str(),
+                                divided_by,
+                                multiplied_by,
+                                duty_cycle,
+                                invert,
+                                edges.empty() ? nullptr : &edges,
+                                edge_shifts.empty() ? nullptr : &edge_shifts);
     }
     else
       warn(1345, gen_clk_group, "generated_clock missing clock_pin.");
@@ -3068,16 +3065,26 @@ LibertyReader::readGeneratedClock(LibertyCell *cell,
     warn(1344, gen_clk_group, "generated_clock missing name.");
 }
 
-IntSeq
-LibertyReader::readGeneratedClockEdges(const LibertyGroup *gen_clk_group)
+bool
+LibertyReader::readGeneratedClockEdges(const LibertyCell *cell,
+                                       const LibertyGroup *gen_clk_group,
+                                       const std::string &name,
+                                       // Return value.
+                                       IntSeq &edges)
 {
-  IntSeq edges;
   const LibertyComplexAttr *edges_attr = gen_clk_group->findComplexAttr("edges");
   if (edges_attr) {
-    for (float value : readFloatSeq(edges_attr, 1.0F))
-      edges.push_back(static_cast<int>(value));
+    for (float value : readFloatSeq(edges_attr, 1.0F)) {
+      int edge = static_cast<int>(value);
+      if (edge != value) {
+        warn(1316, gen_clk_group, "cell {} generated_clock {} edges must be integers.",
+             cell->name(), name);
+        return false;
+      }
+      edges.push_back(edge);
+    }
   }
-  return edges;
+  return true;
 }
 
 FloatSeq
@@ -3088,6 +3095,47 @@ LibertyReader::readGeneratedClockShifts(const LibertyGroup *gen_clk_group)
   if (shifts_attr)
     edge_shifts = readFloatSeq(shifts_attr, time_scale_);
   return edge_shifts;
+}
+
+bool
+LibertyReader::checkGeneratedClockEdges(const LibertyCell *cell,
+                                        const LibertyGroup *gen_clk_group,
+                                        const std::string &name,
+                                        const IntSeq &edges,
+                                        const FloatSeq &edge_shifts)
+{
+  size_t edge_count = edges.size();
+  if (edge_count == 0)
+    return true;
+  if (edge_count < 3 || edge_count % 2 == 0) {
+    warn(1346, gen_clk_group,
+         "cell {} generated_clock {} edges size must be odd and at least 3.",
+         cell->name(), name);
+    return false;
+  }
+  int prev_edge = 0;
+  for (int edge : edges) {
+    if (edge < 1) {
+      warn(1347, gen_clk_group,
+           "cell {} generated_clock {} edges must be at least 1.",
+           cell->name(), name);
+      return false;
+    }
+    if (edge <= prev_edge) {
+      warn(1348, gen_clk_group,
+           "cell {} generated_clock {} edges are not monotonically increasing.",
+           cell->name(), name);
+      return false;
+    }
+    prev_edge = edge;
+  }
+  if (!edge_shifts.empty() && edge_shifts.size() != edge_count) {
+    warn(1349, gen_clk_group,
+         "cell {} generated_clock {} shifts length does not match edges length.",
+         cell->name(), name);
+    return false;
+  }
+  return true;
 }
 
 void

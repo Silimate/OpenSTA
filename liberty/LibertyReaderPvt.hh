@@ -377,8 +377,17 @@ protected:
                            const LibertyGroup *cell_group);
   void readGeneratedClock(LibertyCell *cell,
                           const LibertyGroup *gen_clk_group);
-  IntSeq readGeneratedClockEdges(const LibertyGroup *gen_clk_group);
+  bool readGeneratedClockEdges(const LibertyCell *cell,
+                               const LibertyGroup *gen_clk_group,
+                               const std::string &name,
+                               // Return value.
+                               IntSeq &edges);
   FloatSeq readGeneratedClockShifts(const LibertyGroup *gen_clk_group);
+  bool checkGeneratedClockEdges(const LibertyCell *cell,
+                                const LibertyGroup *gen_clk_group,
+                                const std::string &name,
+                                const IntSeq &edges,
+                                const FloatSeq &edge_shifts);
 
   void readCellAttributes(LibertyCell *cell,
                           const LibertyGroup *cell_group);

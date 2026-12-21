@@ -52,6 +52,70 @@ library (genclk_edges_invalid) {
       intrinsic_fall : 10;
     }
   }
+  cell (GEN_ZERO) {
+    area : 10.0;
+    pin (CLK_IN) {
+      direction : input;
+      clock : true;
+    }
+    pin (CLK_OUT) {
+      direction : output;
+    }
+    generated_clock (gen_zero) {
+      clock_pin : CLK_OUT;
+      master_pin : CLK_IN;
+      edges(0, 2, 4);
+    }
+    timing () {
+      related_pin : CLK_IN;
+      timing_type : rising_edge;
+      intrinsic_rise : 10;
+      intrinsic_fall : 10;
+    }
+  }
+  cell (GEN_DECREASING) {
+    area : 10.0;
+    pin (CLK_IN) {
+      direction : input;
+      clock : true;
+    }
+    pin (CLK_OUT) {
+      direction : output;
+    }
+    generated_clock (gen_decreasing) {
+      clock_pin : CLK_OUT;
+      master_pin : CLK_IN;
+      edges(5, 3, 1);
+    }
+    timing () {
+      related_pin : CLK_IN;
+      timing_type : rising_edge;
+      intrinsic_rise : 10;
+      intrinsic_fall : 10;
+    }
+  }
+  cell (GEN_SHIFTS) {
+    area : 10.0;
+    pin (CLK_IN) {
+      direction : input;
+      clock : true;
+    }
+    pin (CLK_OUT) {
+      direction : output;
+    }
+    generated_clock (gen_shifts) {
+      clock_pin : CLK_OUT;
+      master_pin : CLK_IN;
+      edges(1, 3, 5);
+      shifts(0, 1);
+    }
+    timing () {
+      related_pin : CLK_IN;
+      timing_type : rising_edge;
+      intrinsic_rise : 10;
+      intrinsic_fall : 10;
+    }
+  }
   cell (GEN_THREE) {
     area : 10.0;
     pin (CLK_IN) {
