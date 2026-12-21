@@ -320,7 +320,15 @@ DbSearchWriter::writeTag(const Tag *tag)
   pool_.putU8(static_cast<uint8_t>(tag->minMaxIndex()));
   pool_.putBool(tag->isClock());
   InputDelay *input_delay = tag->inputDelay();
-  pool_.putI32(input_delay ? input_delay_ids_.at(input_delay) : -1);
+  int32_t input_delay_id = -1;
+  if (input_delay) {
+    auto itr = input_delay_ids_.find(input_delay);
+    if (itr == input_delay_ids_.end())
+      throw DbUnsupported("stadb search tag references an input delay that is "
+                          "not in the sdc");
+    input_delay_id = itr->second;
+  }
+  pool_.putI32(input_delay_id);
   pool_.putBool(tag->isSegmentStart());
   putExceptionStates(tag);
 }
