@@ -302,29 +302,35 @@ GraphDelayCalc::deleteVertexBefore(Vertex *vertex)
 class FindVertexDelays : public VertexVisitor
 {
 public:
-  FindVertexDelays(GraphDelayCalc *graph_delay_calc1);
+  FindVertexDelays(GraphDelayCalc *graph_delay_calc);
   FindVertexDelays(const FindVertexDelays &find_vertex_delays);
   ~FindVertexDelays() override;
   void visit(Vertex *vertex) override;
-  void finish() override;
   VertexVisitor *copy() const override;
+  void finish(VertexVisitor *visitor) override;
+  void visitParallel(Level level);
+  unsigned edgeCount() const { return dcalc_edge_count_; }
+  unsigned checkCount() const { return dcalc_check_count_; }
+  void incrEdgeCount() { dcalc_edge_count_++; }
+  void incrCheckCount() { dcalc_check_count_++; }
 
 protected:
   GraphDelayCalc *graph_delay_calc_;
-  ArcDelayCalc *arc_delay_calc_;
-  unsigned edge_count_{0};
+  ArcDelayCalc *arc_delay_calc_{nullptr};
+  unsigned dcalc_edge_count_{0};
+  unsigned dcalc_check_count_{0};
 };
 
 FindVertexDelays::FindVertexDelays(GraphDelayCalc *graph_delay_calc) :
   VertexVisitor(),
-  graph_delay_calc_(graph_delay_calc),
-  arc_delay_calc_(graph_delay_calc_->arc_delay_calc_->copy())
+  graph_delay_calc_(graph_delay_calc)
 {
 }
 
 FindVertexDelays::FindVertexDelays(const FindVertexDelays &find_vertex_delays) :
   FindVertexDelays(find_vertex_delays.graph_delay_calc_)
 {
+  arc_delay_calc_ = graph_delay_calc_->arc_delay_calc_->copy();
 }
 
 FindVertexDelays::~FindVertexDelays()
@@ -341,16 +347,25 @@ FindVertexDelays::copy() const
 }
 
 void
-FindVertexDelays::visit(Vertex *vertex)
+FindVertexDelays::finish(VertexVisitor *visitor)
 {
-  graph_delay_calc_->findVertexDelay(vertex, arc_delay_calc_, edge_count_);
+  const auto *worker_visitor = static_cast<FindVertexDelays*>(visitor);
+  dcalc_edge_count_ += worker_visitor->dcalc_edge_count_;
 }
 
 void
-FindVertexDelays::finish()
+FindVertexDelays::visit(Vertex *vertex)
 {
-  graph_delay_calc_->dcalc_edge_count_ += edge_count_;
-  edge_count_ = 0;
+  graph_delay_calc_->findVertexDelay(vertex, arc_delay_calc_, this);
+}
+
+void
+FindVertexDelays::visitParallel(Level level)
+{
+  if (!graph_delay_calc_->iter_->empty()) {
+    arc_delay_calc_ = graph_delay_calc_->arc_delay_calc_->copy();
+    graph_delay_calc_->iter_->visitParallel(level, this);
+  }
 }
 
 void
@@ -366,8 +381,6 @@ void
 GraphDelayCalc::findDelays(Level level)
 {
   Stats stats(debug_, report_);
-  dcalc_edge_count_ = 0;
-  dcalc_check_count_ = 0;
   debugPrint(debug_, "delay_calc", 1, "find delays to level {}", level);
   if (!delays_seeded_) {
     iter_->clear();
@@ -379,28 +392,24 @@ GraphDelayCalc::findDelays(Level level)
   if (delays_exist_)
     seedInvalidDelays();
 
-  if (!iter_->empty()) {
-    FindVertexDelays visitor(this);
-    iter_->visitParallel(level, &visitor);
-  }
-  if (observer_
-      && (dcalc_edge_count_ > 0
-          || dcalc_check_count_ > 0))
+  FindVertexDelays visitor(this);
+  visitor.visitParallel(level);
+  if (observer_ && visitor.edgeCount() > 0)
     observer_->delaysChanged();
 
   // Timing checks require slews at both ends of the arc,
   // so find their delays after all slews are known.
   for (Edge *check_edge : invalid_check_edges_)
-    findCheckEdgeDelays(check_edge, arc_delay_calc_);
+    findCheckEdgeDelays(check_edge, arc_delay_calc_, visitor);
   invalid_check_edges_.clear();
 
   for (Edge *latch_edge : invalid_latch_edges_)
-    findLatchEdgeDelays(latch_edge);
+    findLatchEdgeDelays(latch_edge, visitor);
   invalid_latch_edges_.clear();
 
   delays_exist_ = true;
-  debugPrint(debug_, "dcalc_count", 1, "found {} edge delays", dcalc_edge_count_);
-  debugPrint(debug_, "dcalc_count", 1, "found {} check delays", dcalc_check_count_);
+  debugPrint(debug_, "dcalc_count", 1, "found {} edge delays", visitor.edgeCount());
+  debugPrint(debug_, "dcalc_count", 1, "found {} check delays", visitor.checkCount());
   stats.report("Delay calc");
 }
 
@@ -700,7 +709,7 @@ void
 GraphDelayCalc::findDelays(Vertex *drvr_vertex)
 {
   iter_->ensureSize();
-  findVertexDelay(drvr_vertex, arc_delay_calc_, dcalc_edge_count_);
+  findVertexDelay(drvr_vertex, arc_delay_calc_, nullptr);
   if (observer_)
     observer_->delaysChanged();
 }
@@ -708,8 +717,7 @@ GraphDelayCalc::findDelays(Vertex *drvr_vertex)
 void
 GraphDelayCalc::findVertexDelay(Vertex *vertex,
                                 ArcDelayCalc *arc_delay_calc,
-                                // Return value.
-                                unsigned &edge_count)
+                                FindVertexDelays *visitor)
 {
   const Pin *pin = vertex->pin();
   debugPrint(debug_, "delay_calc", 2, "find delays {} ({})",
@@ -727,7 +735,7 @@ GraphDelayCalc::findVertexDelay(Vertex *vertex,
     DrvrLoadSlews load_slew_prev;
     if (delays_exist_)
       load_slew_prev = loadSlews(load_pin_index_map);
-    findDriverDelays(vertex, arc_delay_calc, load_pin_index_map, edge_count);
+    findDriverDelays(vertex, arc_delay_calc, load_pin_index_map, visitor);
     if (network_->direction(pin)->isInternal())
       enqueueCheckEdges(vertex);
     graph_->visitFanouts(vertex, search_non_latch_pred_,
@@ -832,15 +840,14 @@ void
 GraphDelayCalc::findDriverDelays(Vertex *drvr_vertex,
                                  ArcDelayCalc *arc_delay_calc,
                                  LoadPinIndexMap &load_pin_index_map,
-                                 // Return value.
-                                 unsigned &edge_count)
+                                 FindVertexDelays *visitor)
 {
   MultiDrvrNet *multi_drvr = findMultiDrvrNet(drvr_vertex);
   RiseFallExists load_slew_set = {false, false};
   if (multi_drvr == nullptr) {
     initLoadSlews(drvr_vertex);
     findDriverDelays1(drvr_vertex, multi_drvr, arc_delay_calc,
-                      load_pin_index_map, load_slew_set, edge_count);
+                      load_pin_index_map, load_slew_set, visitor);
     zeroUnsetLoadSlews(load_pin_index_map, load_slew_set);
   }
   else if (drvr_vertex == multi_drvr->dcalcDrvr()) {
@@ -850,10 +857,9 @@ GraphDelayCalc::findDriverDelays(Vertex *drvr_vertex,
     // fanin the bidir load vertex has no wire edge and is not in the map.
     // Add it for the sake of the other drivers on the net.
     load_pin_index_map[drvr_vertex->pin()] = load_pin_index_map.size();
-    for (Vertex *drvr : multi_drvr->drvrs()) {
+    for (Vertex *drvr : multi_drvr->drvrs())
       findDriverDelays1(drvr, multi_drvr, arc_delay_calc, load_pin_index_map,
-                        load_slew_set, edge_count);
-    }
+                        load_slew_set, visitor);
     zeroUnsetLoadSlews(load_pin_index_map, load_slew_set);
   }
   arc_delay_calc->finishDrvrPin();
@@ -998,9 +1004,8 @@ GraphDelayCalc::findDriverDelays1(Vertex *drvr_vertex,
                                   MultiDrvrNet *multi_drvr,
                                   ArcDelayCalc *arc_delay_calc,
                                   const LoadPinIndexMap &load_pin_index_map,
-                                  // Return values.
                                   RiseFallExists &load_slew_set,
-                                  unsigned &edge_count)
+                                  FindVertexDelays *visitor)
 {
   initSlew(drvr_vertex);
   initWireDelays(drvr_vertex);
@@ -1012,8 +1017,7 @@ GraphDelayCalc::findDriverDelays1(Vertex *drvr_vertex,
     if (!edge->role()->isLatchDtoQ())
       delay_changed |= findDriverEdgeDelays(drvr_vertex, multi_drvr, edge,
                                             arc_delay_calc, load_pin_index_map,
-                                            drvr_slew_set, load_slew_set,
-                                            edge_count);
+                                            drvr_slew_set, load_slew_set, visitor);
   }
   for (const RiseFall *rf : RiseFall::range()) {
     if (!drvr_slew_set[rf->index()])
@@ -1037,7 +1041,8 @@ GraphDelayCalc::initRootSlews(Vertex *vertex)
 }
 
 void
-GraphDelayCalc::findLatchEdgeDelays(Edge *edge)
+GraphDelayCalc::findLatchEdgeDelays(Edge *edge,
+                                   FindVertexDelays &visitor)
 {
   Vertex *drvr_vertex = edge->to(graph_);
   const Pin *drvr_pin = drvr_vertex->pin();
@@ -1049,8 +1054,7 @@ GraphDelayCalc::findLatchEdgeDelays(Edge *edge)
   RiseFallExists load_slew_set = {false, false};
   bool delay_changed = findDriverEdgeDelays(drvr_vertex, nullptr, edge,
                                             arc_delay_calc_, load_pin_index_map,
-                                            drvr_slew_set, load_slew_set,
-                                            dcalc_edge_count_);
+                                            drvr_slew_set, load_slew_set, &visitor);
   if (delay_changed && observer_)
     observer_->delayChangedTo(drvr_vertex);
 }
@@ -1061,10 +1065,10 @@ GraphDelayCalc::findDriverEdgeDelays(Vertex *drvr_vertex,
                                      Edge *edge,
                                      ArcDelayCalc *arc_delay_calc,
                                      const LoadPinIndexMap &load_pin_index_map,
-                                     // Return values.
+                                     // Return value.
                                      RiseFallExists &drvr_slew_set,
                                      RiseFallExists &load_slew_set,
-                                     unsigned &edge_count)
+                                     FindVertexDelays *visitor)
 {
   Vertex *from_vertex = edge->from(graph_);
   const TimingArcSet *arc_set = edge->timingArcSet();
@@ -1093,7 +1097,8 @@ GraphDelayCalc::findDriverEdgeDelays(Vertex *drvr_vertex,
     observer_->delayChangedFrom(from_vertex);
     observer_->delayChangedFrom(drvr_vertex);
   }
-  edge_count++;
+  if (visitor)
+    visitor->incrEdgeCount();
   return delay_changed;
 }
 
@@ -1766,7 +1771,8 @@ GraphDelayCalc::edgeFromSlew(const Vertex *from_vertex,
 
 void
 GraphDelayCalc::findCheckEdgeDelays(Edge *edge,
-                                    ArcDelayCalc *arc_delay_calc)
+                                    ArcDelayCalc *arc_delay_calc,
+                                    FindVertexDelays &visitor)
 {
   Vertex *from_vertex = edge->from(graph_);
   Vertex *to_vertex = edge->to(graph_);
@@ -1833,7 +1839,7 @@ GraphDelayCalc::findCheckEdgeDelays(Edge *edge,
     }
   }
 
-  dcalc_check_count_++;
+  visitor.incrCheckCount();
   if (delay_changed && observer_)
     observer_->checkDelayChangedTo(to_vertex);
 }

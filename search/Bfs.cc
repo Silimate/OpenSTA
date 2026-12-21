@@ -205,12 +205,11 @@ BfsIterator::visitParallel(Level to_level,
           visit_count += vertex_count;
         }
       }
-      for (VertexVisitor *visitor : visitors) {
-        visitor->finish();
-        delete visitor;
+      for (VertexVisitor *v : visitors) {
+        visitor->finish(v);
+        delete v;
       }
     }
-    visitor->finish();
   }
   return visit_count;
 }
