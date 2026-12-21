@@ -1,2 +1,3 @@
 search dump matches: 1
 search generated_clock write: Error: 8003 stadb search tag references an exception that is not in the sdc: Filter -from {clk} -thru {clk1} -to {gclk}
+search replaced input delay matches: 1

@@ -25,11 +25,14 @@
 #pragma once
 
 #include <cstdint>
+#include <vector>
 
 namespace sta {
 
 class DbReader;
 class DbWriter;
+class InputDelay;
+class Sdc;
 class Sta;
 
 // The SDC section is a tagged record stream rather than a struct dump. The
@@ -106,5 +109,10 @@ enum class DbSdcKind : uint8_t {
 
 void writeStaDbSdc(DbWriter &writer, Sta *sta);
 void readStaDbSdc(DbReader &reader, Sta *sta);
+
+// Input delays in the order they are written. Restoring them numbers them in
+// this order, so a tag refers to its input delay by position here.
+std::vector<InputDelay*>
+dbInputDelays(const Sdc *sdc);
 
 } // namespace sta

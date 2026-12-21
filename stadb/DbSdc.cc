@@ -584,10 +584,24 @@ DbSdcWriter::writeClockGroups()
   }
 }
 
+std::vector<InputDelay*>
+dbInputDelays(const Sdc *sdc)
+{
+  std::vector<InputDelay*> delays(sdc->inputDelays().begin(),
+                                  sdc->inputDelays().end());
+  std::sort(delays.begin(), delays.end(),
+            [](const InputDelay *a, const InputDelay *b) {
+              return a->index() < b->index();
+            });
+  return delays;
+}
+
+// Port delay sets are ordered by pointer address, so they are sorted before
+// writing or the file would not be reproducible.
 void
 DbSdcWriter::writePortDelays()
 {
-  for (InputDelay *delay : sdc_->inputDelays()) {
+  for (InputDelay *delay : dbInputDelays(sdc_)) {
     kind(DbSdcKind::input_delay);
     putPin(delay->pin());
     const ClockEdge *clk_edge = delay->clkEdge();
@@ -600,7 +614,10 @@ DbSdcWriter::writePortDelays()
     writer_.putBool(delay->networkLatencyIncluded());
     putRiseFallMinMax(delay->delays());
   }
-  for (OutputDelay *delay : sdc_->outputDelays()) {
+  std::vector<OutputDelay*> output_delays(sdc_->outputDelays().begin(),
+                                          sdc_->outputDelays().end());
+  std::sort(output_delays.begin(), output_delays.end(), PortDelayLess(network_));
+  for (OutputDelay *delay : output_delays) {
     kind(DbSdcKind::output_delay);
     putPin(delay->pin());
     const ClockEdge *clk_edge = delay->clkEdge();

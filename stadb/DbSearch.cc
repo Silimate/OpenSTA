@@ -31,6 +31,7 @@
 #include <vector>
 
 #include "DbCodec.hh"
+#include "DbSdc.hh"
 #include "DbSections.hh"
 #include "ExceptionPath.hh"
 #include "Format.hh"
@@ -129,6 +130,7 @@ private:
   std::unordered_map<const ClkInfo*, uint32_t> clk_info_ids_;
   std::unordered_map<const Tag*, uint32_t> tag_ids_;
   std::unordered_map<const ExceptionPath*, uint32_t> exception_ids_;
+  std::unordered_map<const InputDelay*, int32_t> input_delay_ids_;
   std::unordered_set<const void*> in_progress_;
   uint32_t pool_count_ = 0;
 };
@@ -184,6 +186,10 @@ DbSearchWriter::collect()
   sort(sorted, ExceptionPathLess(network_));
   for (uint32_t i = 0; i < sorted.size(); i++)
     exception_ids_[sorted[i]] = i;
+
+  // Restoring the sdc section numbers the input delays by position too.
+  for (InputDelay *input_delay : dbInputDelays(sdc_))
+    input_delay_ids_.try_emplace(input_delay, input_delay_ids_.size());
 }
 
 uint32_t
@@ -314,7 +320,7 @@ DbSearchWriter::writeTag(const Tag *tag)
   pool_.putU8(static_cast<uint8_t>(tag->minMaxIndex()));
   pool_.putBool(tag->isClock());
   InputDelay *input_delay = tag->inputDelay();
-  pool_.putI32(input_delay ? input_delay->index() : -1);
+  pool_.putI32(input_delay ? input_delay_ids_.at(input_delay) : -1);
   pool_.putBool(tag->isSegmentStart());
   putExceptionStates(tag);
 }
@@ -380,7 +386,9 @@ DbSearchWriter::tagIsWritable(const Tag *tag) const
         return false;
     }
   }
-  return true;
+  // A tag can outlive an input delay that has since been removed.
+  InputDelay *input_delay = tag->inputDelay();
+  return input_delay == nullptr || input_delay_ids_.contains(input_delay);
 }
 
 // Every writable tag in the pool, in the order the indices were handed out,

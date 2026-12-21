@@ -42,3 +42,25 @@ if { \[catch { write_sta_db $gen_file } msg\] } {
   puts \$msg
 }" s_gen]
 puts "search generated_clock write: [stadb_scrub $gen_out]"
+
+# Restoring numbers the input delays from scratch, so replacing one must not
+# leave tags that refer to the old numbers.
+set renumber_file [make_result_file "stadb_search.renumber.stadb"]
+set renumber_build {read_liberty ../examples/nangate45_slow.lib.gz
+read_verilog ../examples/example1.v
+link_design top
+create_clock -name clk -period 10 {clk1 clk2 clk3}
+set_input_delay -clock clk 1 in1
+set_input_delay -clock clk 2 in2
+sta::find_timing -full_update
+unset_input_delay -clock clk in1
+set_input_delay -clock clk 3 in1}
+set renumber_report {report_checks -from in1
+report_checks -from in2}
+
+stadb_run "$renumber_build
+sta::find_timing -full_update
+write_sta_db $renumber_file" s_nw
+set cold [stadb_run "$renumber_build\n$renumber_report" s_nc]
+set warm [stadb_run "read_sta_db $renumber_file\n$renumber_report" s_nr]
+stadb_check "search replaced input delay" $cold $warm
