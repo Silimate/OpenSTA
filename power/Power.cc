@@ -1432,41 +1432,6 @@ Power::seedRegOutputActivities(const Instance *inst,
   }
 }
 
-bool
-Power::measuredSeqDuty(const Instance *reg,
-                       const LibertyCell *test_cell,
-                       const Sequential &seq,
-                       const LibertyPort *output,
-                       float &duty)
-{
-  bool found = false;
-  InstancePinIterator *pin_iter = network_->pinIterator(reg);
-  while (pin_iter->hasNext()) {
-    const Pin *pin = pin_iter->next();
-    LibertyPort *port = network_->libertyPort(pin);
-    // seq's ports belong to the test cell when the sequential came from one.
-    if (port && test_cell)
-      port = test_cell->findLibertyPort(port->name());
-    bool invert = false;
-    // Peel Q/QN down to the stored node; invert is set for QN = !IQ.
-    LibertyPort *state = port ? seqStatePort(port, invert) : nullptr;
-    // Need a user-annotated pin that actually measures this sequential.
-    if (state && hasUserActivity(pin)
-        && (state == seq.output() || state == seq.outputInv())) {
-      // Pin measures `state`; flip when the caller asked for its complement.
-      if ((state == seq.output()) != (output == seq.output()))
-        invert = !invert;
-      duty = userActivity(pin).duty();
-      if (invert)
-        duty = 1.0 - duty;  // QN→IQ or Q→IQN
-      found = true;
-      break;
-    }
-  }
-  delete pin_iter;
-  return found;
-}
-
 void
 Power::seedRegOutputActivities(const Instance *reg,
                                const LibertyCell *test_cell,
@@ -1475,7 +1440,10 @@ Power::seedRegOutputActivities(const Instance *reg,
                                bool invert)
 {
   const Pin *out_pin = network_->findPin(reg, output);
-  if (!hasUserActivity(out_pin)) {
+  PwrActivity annotated_activity;
+  if (annotatedStateActivity(reg, test_cell, seq, output, annotated_activity))
+    setSeqActivity(reg, output, annotated_activity);
+  else if (!hasUserActivity(out_pin)) {
     PwrActivity in_activity = evalActivity(seq.data(), reg);
     float in_density = in_activity.density();
     float in_duty = in_activity.duty();
@@ -1505,12 +1473,65 @@ Power::seedRegOutputActivities(const Instance *reg,
       else
         out_density = in_density * clk_duty;
     }
-    // An annotated Q/QN measures the state directly; prefer it over the estimate.
-    if (!measuredSeqDuty(reg, test_cell, seq, output, out_duty) && invert)
+    if (invert)
       out_duty = 1.0 - out_duty;
     PwrActivity out_activity(out_density, out_duty, PwrActivityOrigin::propagated);
     setSeqActivity(reg, output, out_activity);
   }
+}
+
+// Activity of state from an annotated output pin whose function is a
+// state of seq or its complement (Q = IQ, QN = !IQ). A pin whose function
+// is seq.output() is preferred so IQ and IQN use the same pin.
+bool
+Power::annotatedStateActivity(const Instance *reg,
+                              const LibertyCell *test_cell,
+                              const Sequential &seq,
+                              const LibertyPort *state,
+                              // Return value.
+                              PwrActivity &activity)
+{
+  if (state == nullptr || user_activity_map_.empty())
+    return false;
+  const Pin *state_pin = nullptr;
+  bool state_invert = false;
+  InstancePinIterator *pin_iter = network_->pinIterator(reg);
+  while (pin_iter->hasNext()) {
+    const Pin *pin = pin_iter->next();
+    LibertyPort *port = network_->libertyPort(pin);
+    if (port && port->direction()->isAnyOutput() && hasUserActivity(pin)) {
+      if (test_cell)
+        port = test_cell->findLibertyPort(port->name());
+      FuncExpr *func = port ? port->function() : nullptr;
+      bool invert = false;
+      while (func && func->op() == FuncExpr::Op::not_) {
+        invert = !invert;
+        func = func->left();
+      }
+      if (func
+          && func->op() == FuncExpr::Op::port
+          && (func->port() == seq.output()
+              || func->port() == seq.outputInv())) {
+        bool is_output = !invert && func->port() == seq.output();
+        if (func->port() != state)
+          invert = !invert;
+        if (state_pin == nullptr || is_output) {
+          state_pin = pin;
+          state_invert = invert;
+        }
+        if (is_output)
+          break;
+      }
+    }
+  }
+  delete pin_iter;
+  if (state_pin) {
+    const PwrActivity &pin_activity = userActivity(state_pin);
+    float duty = state_invert ? 1.0 - pin_activity.duty() : pin_activity.duty();
+    activity.set(pin_activity.density(), duty, PwrActivityOrigin::propagated);
+    return true;
+  }
+  return false;
 }
 
 // For a next_state that refers to the register's own state, each active

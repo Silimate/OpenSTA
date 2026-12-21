@@ -218,11 +218,6 @@ protected:
   float clockDuty(const Clock *clk);
   LibertyPort *seqStatePort(const LibertyPort *port,
                             bool &invert);
-  bool measuredSeqDuty(const Instance *reg,
-                       const LibertyCell *test_cell,
-                       const Sequential &seq,
-                       const LibertyPort *output,
-                       float &duty);
   PwrActivity findSeqActivity(const Instance *inst,
 			      LibertyPort *port);
   float portVoltage(LibertyCell *cell,
@@ -235,10 +230,16 @@ protected:
                       const MinMax *min_max);
   void seedActivities(BfsFwdIterator &bfs);
   void seedRegOutputActivities(const Instance *reg,
-			       const LibertyCell *test_cell,
+                               const LibertyCell *test_cell,
 			       const Sequential &seq,
 			       LibertyPort *output,
 			       bool invert);
+  bool annotatedStateActivity(const Instance *reg,
+                              const LibertyCell *test_cell,
+                              const Sequential &seq,
+                              const LibertyPort *state,
+                              // Return value.
+                              PwrActivity &activity);
   void seedRegOutputActivities(const Instance *inst,
 			       BfsFwdIterator &bfs);
   void seedRegOutputActivities(const Instance *inst,
