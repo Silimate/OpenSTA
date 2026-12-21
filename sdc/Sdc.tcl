@@ -3499,6 +3499,14 @@ define_cmd_args "reset_path" \
     -from {`from`: A list of clocks, instances, ports or pins.}
     -through {`through`: A list of instances, pins or nets.}
     -to {`to`: A list of clocks, instances, ports or pins.}
+    -rise default
+    -fall default
+    -rise_from default
+    -fall_from default
+    -rise_through default
+    -fall_through default
+    -rise_to default
+    -fall_to default
   }
 
 proc reset_path { args } {
