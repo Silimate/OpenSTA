@@ -1273,12 +1273,56 @@ Power::annotatedLeaf(const Instance *inst)
   // Sweep enters a leaf through loads; drivers are computed from those.
   while (annotated && pin_iter->hasNext()) {
     const Pin *pin = pin_iter->next();
-    // SAIF/user, clocks, and unconnected loads do not need a driver visit.
-    annotated = !network_->isLoad(pin) || hasUserActivity(pin)
-      || clk_network->isClock(pin) || network_->net(pin) == nullptr;
+    // SAIF/user, ungated clocks, and unconnected loads do not need a driver visit.
+    annotated = !network_->isLoad(pin) || network_->net(pin) == nullptr
+      || (clk_network->isClock(pin)
+          ? !clkActivityPropagated(pin)
+          : hasUserActivity(pin));
   }
   delete pin_iter;
   return annotated;
+}
+
+bool
+Power::clkActivityPropagated(const Pin *clk_pin)
+{
+  const Mode *mode = scene_->mode();
+  const ClkNetwork *clk_network = mode->clkNetwork();
+  ActivitySrchPred activity_srch_pred(this);
+  Vertex *clk_vertex = graph_->pinLoadVertex(clk_pin);
+  if (clk_vertex == nullptr)
+    return false;
+  VertexSet visited(graph_);
+  std::vector<Vertex*> stack;
+  visited.insert(clk_vertex);
+  stack.push_back(clk_vertex);
+  while (!stack.empty()) {
+    Vertex *vertex = stack.back();
+    stack.pop_back();
+    const Pin *pin = vertex->pin();
+    if (!clk_network->isClock(pin))
+      return true;
+    LibertyPort *port = network_->libertyPort(pin);
+    LibertyCell *cell = port ? port->libertyCell() : nullptr;
+    if (cell && network_->isDriver(pin)) {
+      LibertyCell *test_cell = cell->testCell();
+      if (cell->isSequential()
+          || (test_cell && test_cell->isSequential())
+          || cell->isClockGate()
+          || port->isClockGateOut())
+        return true;
+    }
+    VertexInEdgeIterator edge_iter(vertex, graph_);
+    while (edge_iter.hasNext()) {
+      Edge *edge = edge_iter.next();
+      Vertex *from_vertex = edge->from(graph_);
+      if (activity_srch_pred.searchFrom(from_vertex, mode)
+          && activity_srch_pred.searchThru(edge, mode)
+          && visited.insert(from_vertex).second)
+        stack.push_back(from_vertex);
+    }
+  }
+  return false;
 }
 
 void
@@ -1299,8 +1343,10 @@ Power::findInstActivities(const Instance *inst)
   }
   delete pin_iter;
   // Q density uses this scene's clock, so always recompute on the fast path.
-  if (network_->libertyCell(inst))
+  if (network_->libertyCell(inst)) {
     seedRegOutputActivities(inst, bfs);
+    seedFuncLessOutputActivities(inst, bfs);
+  }
   // Visit output drivers the input visits queued.
   pin_iter = network_->pinIterator(inst);
   while (pin_iter->hasNext()) {
@@ -1551,28 +1597,33 @@ Power::seedClkGateOutputActivities(const Instance *inst,
 void
 Power::seedFuncLessOutputActivities(BfsFwdIterator &bfs)
 {
-  const Mode *mode = scene_->mode();
   LeafInstanceIterator *inst_iter = network_->leafInstanceIterator();
-  while (inst_iter->hasNext()) {
-    Instance *inst = inst_iter->next();
-    LibertyCell *cell = network_->libertyCell(inst);
-    if (cell && cell->sequentials().empty() && cell->testCell() == nullptr
-        && !cell->isClockGate()) {
-      InstancePinIterator *pin_iter = network_->pinIterator(inst);
-      while (pin_iter->hasNext()) {
-        const Pin *pin = pin_iter->next();
-        LibertyPort *port = network_->libertyPort(pin);
-        Vertex *vertex = graph_->pinDrvrVertex(pin);
-        if (port && port->direction()->isAnyOutput() && port->function() == nullptr
-            && vertex && !mode->clkNetwork()->isClock(pin)) {
-          setActivity(pin, hasUserActivity(pin) ? userActivity(pin) : input_activity_);
-          bfs.enqueueAdjacentVertices(vertex, mode);
-        }
-      }
-      delete pin_iter;
-    }
-  }
+  while (inst_iter->hasNext())
+    seedFuncLessOutputActivities(inst_iter->next(), bfs);
   delete inst_iter;
+}
+
+void
+Power::seedFuncLessOutputActivities(const Instance *inst,
+                                    BfsFwdIterator &bfs)
+{
+  const Mode *mode = scene_->mode();
+  LibertyCell *cell = network_->libertyCell(inst);
+  if (cell && cell->sequentials().empty() && cell->testCell() == nullptr
+      && !cell->isClockGate()) {
+    InstancePinIterator *pin_iter = network_->pinIterator(inst);
+    while (pin_iter->hasNext()) {
+      const Pin *pin = pin_iter->next();
+      LibertyPort *port = network_->libertyPort(pin);
+      Vertex *vertex = graph_->pinDrvrVertex(pin);
+      if (port && port->direction()->isAnyOutput() && port->function() == nullptr
+          && vertex && !mode->clkNetwork()->isClock(pin)) {
+        setActivity(pin, hasUserActivity(pin) ? userActivity(pin) : input_activity_);
+        bfs.enqueueAdjacentVertices(vertex, mode);
+      }
+    }
+    delete pin_iter;
+  }
 }
 
 // Period of the fastest clock launching paths through pin, or of the
