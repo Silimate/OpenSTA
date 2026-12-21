@@ -5739,6 +5739,8 @@ Sta::deleteInstancePinsBefore(const Instance *inst)
 void
 Sta::deletePinBefore(const Pin *pin)
 {
+  for (auto [name, parasitics] : parasitics_name_map_)
+    parasitics->deletePinBefore(pin);
   if (graph_) {
     debugPrint(debug_, "network_edit", 1, "delete pin {}",
                sdc_network_->pathName(pin));
