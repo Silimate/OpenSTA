@@ -329,6 +329,7 @@ record_public_tests {
   write_timing_model_report
   write_timing_model_scalar
   write_timing_model_shared_nets
+  write_timing_model_port_bundle
 }
 
 define_test_group fast [group_tests all]
