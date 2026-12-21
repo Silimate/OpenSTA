@@ -208,6 +208,8 @@ record_public_tests {
   liberty_latch3
   latch_checks
   liberty_latch_write_binding
+  liberty_leakage_bad_when
+  liberty_write_escaped_names
   liberty_malformed_ports
   liberty_statetable_latch
   liberty_write_escaped_names
