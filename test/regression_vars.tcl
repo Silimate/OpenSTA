@@ -247,6 +247,7 @@ record_public_tests {
   read_sdf_width
   read_spef_twice
   remove_input_delay
+  replace_cell_assigned_delay
   report_checks_sorted
   report_checks_src_attr
   report_checks_summary_fields
@@ -317,6 +318,7 @@ record_public_tests {
   write_instance_sdc
   write_path_spice_arc_sense
   write_path_spice_async_set_reset
+  write_sdf_width
   write_timing_model7
   write_timing_model8
   write_timing_model9

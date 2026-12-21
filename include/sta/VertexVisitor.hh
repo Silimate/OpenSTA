@@ -36,9 +36,8 @@ public:
   virtual ~VertexVisitor() = default;
   virtual VertexVisitor *copy() const = 0;
   virtual void visit(Vertex *vertex) = 0;
-  // Called by BfsIterator::visitParallel on the visitor and each of its
-  // copies, one at a time after all of the visits are done.
-  virtual void finish() {}
+  // Merge state from a per-thread visitor copy into this visitor.
+  virtual void finish(VertexVisitor *) {}
   void operator()(Vertex *vertex) { visit(vertex); }
 };
 
