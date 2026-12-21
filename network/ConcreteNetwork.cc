@@ -1204,6 +1204,20 @@ ConcreteNetwork::highestConnectedNet(const Net *net) const
   return highest_net;
 }
 
+PinSet *
+ConcreteNetwork::drivers(const Net *net)
+{
+  // Connected nets share the highest net's drivers.
+  return Network::drivers(highestConnectedNet(net));
+}
+
+void
+ConcreteNetwork::clearConnectedNets()
+{
+  highest_net_map_.clear();
+  clearNetDrvrPinMap();
+}
+
 void
 ConcreteNetwork::mergeInto(Net *net,
                            Net *into_net)
@@ -1212,8 +1226,7 @@ ConcreteNetwork::mergeInto(Net *net,
   ConcreteNet *cinto_net = reinterpret_cast<ConcreteNet*>(into_net);
   cnet->mergeInto(cinto_net);
   name_edit_count_++;
-  clearNetDrvrPinMap();
-  highest_net_map_.clear();
+  clearConnectedNets();
 }
 
 Net *
@@ -1377,7 +1390,7 @@ ConcreteNetwork::makeTerm(Pin *pin,
   if (cnet)
     cnet->addTerm(cterm);
   cpin->term_ = cterm;
-  highest_net_map_.clear();
+  clearConnectedNets();
   return reinterpret_cast<Term*>(cterm);
 }
 
@@ -1414,8 +1427,10 @@ ConcreteNetwork::connect(Instance *inst,
     if (inst == top_instance_) {
       // makeTerm
       ConcreteTerm *cterm = new ConcreteTerm(cpin, cnet);
-      if (cnet)
+      if (cnet) {
         cnet->addTerm(cterm);
+        clearNetDrvrPinMap();
+      }
       cpin->term_ = cterm;
       cpin->net_ = nullptr;
     }
@@ -1433,22 +1448,15 @@ ConcreteNetwork::connectNetPin(ConcreteNet *cnet,
                                ConcretePin *cpin)
 {
   cnet->addPin(cpin);
+  Pin *pin = reinterpret_cast<Pin*>(cpin);
   // A hierarchical pin connects the nets above and below it.
   if (cpin->term_)
-    highest_net_map_.clear();
-
-  // If there are no terminals the net does not span hierarchy levels
-  // and it is safe to incrementally update the drivers.
-  Pin *pin = reinterpret_cast<Pin*>(cpin);
-  if (isDriver(pin)) {
-    if (cnet->terms_ == nullptr) {
-      Net *net = reinterpret_cast<Net*>(cnet);
-      PinSet *drvrs = findKey(net_drvr_pin_map_, net);
-      if (drvrs)
-        drvrs->insert(pin);
-    }
-    else
-      clearNetDrvrPinMap();
+    clearConnectedNets();
+  else if (!net_drvr_pin_map_.empty() && isDriver(pin)) {
+    const Net *net = highestConnectedNet(reinterpret_cast<Net*>(cnet));
+    PinSet *drvrs = findKey(net_drvr_pin_map_, net);
+    if (drvrs)
+      drvrs->insert(pin);
   }
 }
 
@@ -1481,22 +1489,14 @@ ConcreteNetwork::disconnectNetPin(ConcreteNet *cnet,
                                   ConcretePin *cpin)
 {
   cnet->deletePin(cpin);
-  if (cpin->term_)
-    highest_net_map_.clear();
-
   Pin *pin = reinterpret_cast<Pin*>(cpin);
-  if (isDriver(pin)) {
-    ConcreteNet *cnet = cpin->net();
-    // If there are no terminals the net does not span hierarchy levels
-    // and it is safe to incrementally update the drivers.
-    if (cnet->terms_ == nullptr) {
-      Net *net = reinterpret_cast<Net*>(cnet);
-      PinSet *drvrs = findKey(net_drvr_pin_map_, net);
-      if (drvrs)
-        drvrs->erase(pin);
-    }
-    else
-      clearNetDrvrPinMap();
+  if (cpin->term_)
+    clearConnectedNets();
+  else if (!net_drvr_pin_map_.empty() && isDriver(pin)) {
+    const Net *net = highestConnectedNet(reinterpret_cast<Net*>(cnet));
+    PinSet *drvrs = findKey(net_drvr_pin_map_, net);
+    if (drvrs)
+      drvrs->erase(pin);
   }
 }
 
@@ -1539,12 +1539,7 @@ ConcreteNetwork::deleteNet(Net *net)
 
   constant_nets_[static_cast<int>(LogicValue::zero)].erase(net);
   constant_nets_[static_cast<int>(LogicValue::one)].erase(net);
-  PinSet *drvrs = findKey(net_drvr_pin_map_, net);
-  if (drvrs) {
-    delete drvrs;
-    net_drvr_pin_map_.erase(net);
-  }
-  highest_net_map_.clear();
+  clearConnectedNets();
 
   ConcreteInstance *cinst = cnet->instance();
   cinst->deleteNet(cnet);

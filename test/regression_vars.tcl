@@ -287,6 +287,7 @@ record_public_tests {
   spef_escaped_names
   spef_disconnect_pin
   spef_disconnect_hier_pin
+  spef_swap_hier_drvr
   sta_cmd_unknown
   stadb
   stadb_cmds

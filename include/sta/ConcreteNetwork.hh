@@ -163,6 +163,8 @@ public:
   NetPinIterator *pinIterator(const Net *net) const override;
   NetTermIterator *termIterator(const Net *net) const override;
   const Net *highestConnectedNet(const Net *net) const override;
+  using Network::drivers;
+  PinSet *drivers(const Net *net) override;
   void mergeInto(Net *net,
                  Net *into_net) override;
   Net *mergedInto(Net *net) override;
@@ -267,6 +269,8 @@ protected:
   Instance *makeConcreteInstance(ConcreteCell *cell,
                                  std::string_view name,
                                  Instance *parent);
+  // Hierarchy edits change which nets are connected.
+  void clearConnectedNets();
   void disconnectNetPin(ConcreteNet *cnet,
                         ConcretePin *cpin);
   void connectNetPin(ConcreteNet *cnet,
