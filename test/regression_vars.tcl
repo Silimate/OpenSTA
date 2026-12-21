@@ -243,6 +243,7 @@ record_public_tests {
   power_slew_limit
   power_annotated_leaf
   power_unannotated_output
+  power_highest_instances
   prima3
   prima10
   prima_singular

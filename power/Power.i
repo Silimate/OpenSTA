@@ -119,6 +119,15 @@ power_insts_not_in_libs(StringSeq lib_patterns)
   return insts;
 }
 
+void
+report_power_highest_insts_json(size_t count,
+                                const Scene *scene,
+                                int digits)
+{
+  Sta *sta = Sta::sta();
+  sta->reportPowerHighestInstsJson(count, scene, digits);
+}
+
 ////////////////////////////////////////////////////////////////
 
 static void
