@@ -174,6 +174,7 @@ record_public_tests {
   filter_expr_to_postfix
   genclk
   genclk_edges_invalid
+  genclk_edges_invalid_libdb
   genclk_edges_redefine
   genclk_fractional_edges
   genclk_timing
