@@ -277,6 +277,7 @@ record_public_tests {
   source_path_spaces
   spef_delete_instance
   spef_escaped_names
+  spef_disconnect_pin
   sta_cmd_unknown
   stadb
   stadb_cmds
