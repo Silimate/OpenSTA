@@ -854,8 +854,10 @@ SdcNetwork::reportFoldRescue(std::string_view query,
                              const std::vector<std::string> &targets,
                              std::string_view rule) const
 {
+  // A clock and a netlist object can be queried by the same name.
   std::string key = "resolved ";
   key += query;
+  key += rule;
   if (!fold_reported_.insert(key).second)
     return;
   // Network iteration order differs between platforms; report sorted names.
