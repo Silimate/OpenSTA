@@ -231,7 +231,10 @@ interp alias {} reset_disable_timing_instance {} unset_disable_timing_instance
 
 # Get attribute
 sta::define_cmd_args "get_attribute" {[-quiet] object property} \
-  -help {The `get_attribute` command returns a property of an object. The object and property arguments may appear in either order. See `get_property` for the list of properties.}
+  -help {The `get_attribute` command returns a property of an object. The object and property arguments may appear in either order. See `get_property` for the list of properties.} \
+  -arg_help {
+    -quiet default
+  }
 
 proc get_attribute {args} {
   sta::parse_key_args "get_attribute" args keys {} flags {-quiet}
