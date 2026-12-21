@@ -34,6 +34,7 @@
 #include "Error.hh"
 #include "Liberty.hh"
 #include "Network.hh"
+#include "ParseBus.hh"
 #include "PortDirection.hh"
 #include "Property.hh"
 #include "Report.hh"
@@ -333,8 +334,22 @@ VerilogReader::makeNamedPortRefCellPorts(Cell *cell,
   VerilogNetNameIterator *net_name_iter = mod_port->nameIterator(module, this);
   while (net_name_iter->hasNext()) {
     const std::string &net_name = net_name_iter->next();
-    port_names.insert(net_name);
-    Port *port = makeCellPort(cell, module, net_name);
+    bool is_bus = false;
+    std::string bus_name;
+    int index;
+    if (module->declaration(net_name) == nullptr)
+      parseBusName(net_name, '[', ']', network_->pathEscape(), is_bus, bus_name, index);
+    VerilogDcl *bus_dcl = is_bus ? module->declaration(bus_name) : nullptr;
+    Port *port;
+    if (bus_dcl) {
+      port_names.insert(bus_name);
+      port = network_->makePort(cell, net_name);
+      network_->setDirection(port, bus_dcl->direction());
+    }
+    else {
+      port_names.insert(net_name);
+      port = makeCellPort(cell, module, net_name);
+    }
     member_ports->push_back(port);
   }
   delete net_name_iter;
@@ -524,7 +539,7 @@ VerilogReader::makeModuleInst(std::string_view module_vname,
       std::string_view net_name = vpin->netName();
       Port *port = network_->findPort(cell, port_name);
       LibertyPort *lport = network_->libertyPort(port);
-      if (lport->isBus()) {
+      if (lport->hasMembers()) {
         LibertyPortMemberIterator member_iter(lport);
         lport = member_iter.next();
       }

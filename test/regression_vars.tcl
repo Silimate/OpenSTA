@@ -301,6 +301,7 @@ record_public_tests {
   verilog_assign_alias_loop
   verilog_attribute
   verilog_bus_port_connect
+  verilog_port_bundle_bus
   verilog_port_bundle_find_pin
   verilog_port_bundle_ordered
   verilog_port_concat
@@ -331,6 +332,8 @@ record_public_tests {
   write_timing_model_report
   write_timing_model_scalar
   write_timing_model_shared_nets
+  write_timing_model_port_bundle
+  write_timing_model_port_bundle_scalar
 }
 
 define_test_group fast [group_tests all]
