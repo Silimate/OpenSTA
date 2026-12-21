@@ -141,6 +141,7 @@ record_example_tests {
 }
 
 record_public_tests {
+  all_connected
   assigned_delay_replace_cell
   all_inputs_filters
   bidirect_pad_fanout
