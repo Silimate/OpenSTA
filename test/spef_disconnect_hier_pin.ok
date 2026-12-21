@@ -1,3 +1,5 @@
+Warning 1651: spef_disconnect_hier_pin.spef line 51, s4/u/Z not connected to net n5.
+Warning 1651: spef_disconnect_hier_pin.spef line 55, s4/u/Z not connected to net n5.
 Library: NangateOpenCellLibrary
 Cell: BUF_X1
 Arc sense: positive_unate
@@ -100,6 +102,118 @@ Delay = 0.03
 ------- input_net_transition = 0.00
 |       total_output_net_capacitance = 3.79
 |        1.90     3.79
+v      --------------------
+0.00 | 0.01     0.01
+0.00 | 0.01     0.01
+Table value = 0.01
+PVT scale factor = 1.00
+Slew = 0.01
+Driver waveform slew = 0.01
+
+.............................................
+
+Library: NangateOpenCellLibrary
+Cell: BUF_X1
+Arc sense: positive_unate
+Arc type: combinational
+A ^ -> Z ^
+Pi model C2=0.61 Rpi=0.15 C1=2.36, Ceff=2.92
+P = 1.00 V = 1.10 T = 25.00
+------- input_net_transition = 0.00
+|       total_output_net_capacitance = 2.92
+|        1.90     3.79
+v      --------------------
+0.00 | 0.02     0.02
+0.00 | 0.02     0.03
+Table value = 0.02
+PVT scale factor = 1.00
+Delay = 0.02
+
+------- input_net_transition = 0.00
+|       total_output_net_capacitance = 2.92
+|        1.90     3.79
+v      --------------------
+0.00 | 0.01     0.01
+0.00 | 0.01     0.01
+Table value = 0.01
+PVT scale factor = 1.00
+Slew = 0.01
+Driver waveform slew = 0.01
+
+.............................................
+
+A v -> Z v
+Pi model C2=0.60 Rpi=0.15 C1=2.27, Ceff=2.80
+P = 1.00 V = 1.10 T = 25.00
+------- input_net_transition = 0.00
+|       total_output_net_capacitance = 2.80
+|        1.90     3.79
+v      --------------------
+0.00 | 0.02     0.03
+0.00 | 0.03     0.03
+Table value = 0.02
+PVT scale factor = 1.00
+Delay = 0.02
+
+------- input_net_transition = 0.00
+|       total_output_net_capacitance = 2.80
+|        1.90     3.79
+v      --------------------
+0.00 | 0.01     0.01
+0.00 | 0.01     0.01
+Table value = 0.01
+PVT scale factor = 1.00
+Slew = 0.01
+Driver waveform slew = 0.01
+
+.............................................
+
+Library: NangateOpenCellLibrary
+Cell: BUF_X1
+Arc sense: positive_unate
+Arc type: combinational
+A ^ -> Z ^
+Pi model C2=2.22 Rpi=0.63 C1=6.76, Ceff=8.09
+P = 1.00 V = 1.10 T = 25.00
+------- input_net_transition = 0.00
+|       total_output_net_capacitance = 8.09
+|        7.58     15.16
+v      --------------------
+0.00 | 0.03     0.05
+0.00 | 0.03     0.05
+Table value = 0.03
+PVT scale factor = 1.00
+Delay = 0.03
+
+------- input_net_transition = 0.00
+|       total_output_net_capacitance = 8.09
+|        7.58     15.16
+v      --------------------
+0.00 | 0.02     0.04
+0.00 | 0.02     0.04
+Table value = 0.02
+PVT scale factor = 1.00
+Slew = 0.02
+Driver waveform slew = 0.02
+
+.............................................
+
+A v -> Z v
+Pi model C2=2.21 Rpi=0.62 C1=6.67, Ceff=7.38
+P = 1.00 V = 1.10 T = 25.00
+------- input_net_transition = 0.00
+|       total_output_net_capacitance = 7.38
+|        3.79     7.58
+v      --------------------
+0.00 | 0.03     0.03
+0.00 | 0.03     0.03
+Table value = 0.03
+PVT scale factor = 1.00
+Delay = 0.03
+
+------- input_net_transition = 0.00
+|       total_output_net_capacitance = 7.38
+|        3.79     7.58
 v      --------------------
 0.00 | 0.01     0.01
 0.00 | 0.01     0.01
