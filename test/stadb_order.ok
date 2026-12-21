@@ -1,0 +1,12 @@
+same constraints same bytes: 1
+restored same bytes: 1
+input delay removed before timing has paths: 1
+input delay removed before timing matches: 1
+input delay removed after timing has paths: 1
+input delay removed after timing matches: 1
+input delay removed without update has paths: 1
+input delay removed without update matches: 1
+input delay replaced after timing has paths: 1
+input delay replaced after timing matches: 1
+input delay replaced without update has paths: 1
+input delay replaced without update matches: 1

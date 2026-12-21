@@ -25,12 +25,21 @@
 #pragma once
 
 #include <cstdint>
+#include <vector>
 
 namespace sta {
 
 class DbReader;
 class DbWriter;
+class InputDelay;
+class Sdc;
 class Sta;
+
+// Input delays in creation order. The sdc section writes them in this order,
+// and the search section refers to them by their position in it: the reader
+// numbers them from zero, so an index does not survive a removed delay.
+std::vector<InputDelay*>
+dbSortedInputDelays(const Sdc *sdc);
 
 // The SDC section is a tagged record stream rather than a struct dump. The
 // constraint kinds have almost nothing in common with each other, and new ones

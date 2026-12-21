@@ -295,6 +295,7 @@ record_public_tests {
   stadb_graph
   stadb_liberty
   stadb_network
+  stadb_order
   stadb_parasitics
   stadb_partial
   stadb_property_inventory
