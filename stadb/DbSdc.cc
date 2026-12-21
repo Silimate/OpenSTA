@@ -1629,7 +1629,12 @@ DbSdcReader::readInstancePvt()
 {
   const MinMax *min_max = getMinMax();
   const Instance *inst = getInstance();
-  Pvt pvt(reader_.getF32(), reader_.getF32(), reader_.getF32());
+  // Read one at a time. The order a compiler evaluates arguments in is
+  // unspecified.
+  float process = reader_.getF32();
+  float voltage = reader_.getF32();
+  float temperature = reader_.getF32();
+  Pvt pvt(process, voltage, temperature);
   sdc_->setPvt(inst, min_max->asMinMaxAll(), pvt);
 }
 
