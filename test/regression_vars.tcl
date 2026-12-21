@@ -242,6 +242,7 @@ record_public_tests {
   power_seq_state_leakage
   power_slew_limit
   power_annotated_leaf
+  power_unannotated_output
   prima3
   prima10
   prima_singular
