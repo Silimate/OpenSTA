@@ -31,6 +31,7 @@
 #include <vector>
 
 #include "DbCodec.hh"
+#include "DbSdc.hh"
 #include "DbSections.hh"
 #include "ExceptionPath.hh"
 #include "Format.hh"
@@ -129,6 +130,7 @@ private:
   std::unordered_map<const ClkInfo*, uint32_t> clk_info_ids_;
   std::unordered_map<const Tag*, uint32_t> tag_ids_;
   std::unordered_map<const ExceptionPath*, uint32_t> exception_ids_;
+  std::unordered_map<const InputDelay*, int32_t> input_delay_ids_;
   std::unordered_set<const void*> in_progress_;
   uint32_t pool_count_ = 0;
 };
@@ -184,6 +186,10 @@ DbSearchWriter::collect()
   sort(sorted, ExceptionPathLess(network_));
   for (uint32_t i = 0; i < sorted.size(); i++)
     exception_ids_[sorted[i]] = i;
+
+  int32_t input_delay_id = 0;
+  for (const InputDelay *input_delay : dbSortedInputDelays(sdc_))
+    input_delay_ids_[input_delay] = input_delay_id++;
 }
 
 uint32_t
@@ -313,8 +319,11 @@ DbSearchWriter::writeTag(const Tag *tag)
   pool_.putU32(clk_info_id);
   pool_.putU8(static_cast<uint8_t>(tag->minMaxIndex()));
   pool_.putBool(tag->isClock());
-  InputDelay *input_delay = tag->inputDelay();
-  pool_.putI32(input_delay ? input_delay->index() : -1);
+  // A path whose input delay was removed keeps the tag until it is searched
+  // again. The delay is gone, so it is written as none.
+  auto input_delay = input_delay_ids_.find(tag->inputDelay());
+  pool_.putI32(input_delay == input_delay_ids_.end() ? -1
+               : input_delay->second);
   pool_.putBool(tag->isSegmentStart());
   putExceptionStates(tag);
 }
@@ -369,10 +378,14 @@ DbSearchWriter::putTagRef(DbWriter &out, const Tag *tag)
 // Generated clock source paths are found through a filter exception that is
 // built from the clock rather than from the sdc, so it is not in the file and
 // its tags cannot be named. Those tags are left behind by that search and no
-// vertex path refers to them, so dropping them changes nothing.
+// vertex path refers to them, so dropping them changes nothing. The same goes
+// for the tags a removed input delay leaves behind.
 bool
 DbSearchWriter::tagIsWritable(const Tag *tag) const
 {
+  const InputDelay *input_delay = tag->inputDelay();
+  if (input_delay && !input_delay_ids_.contains(input_delay))
+    return false;
   ExceptionStateSet *states = tag->states();
   if (states) {
     for (ExceptionState *state : *states) {
@@ -617,12 +630,7 @@ DbSearchReader::collect()
   exceptions_.assign(sdc_->exceptions().begin(), sdc_->exceptions().end());
   sort(exceptions_, ExceptionPathLess(network_));
 
-  for (InputDelay *input_delay : sdc_->inputDelays()) {
-    size_t index = input_delay->index();
-    if (input_delays_.size() <= index)
-      input_delays_.resize(index + 1, nullptr);
-    input_delays_[index] = input_delay;
-  }
+  input_delays_ = dbSortedInputDelays(sdc_);
 }
 
 Vertex *

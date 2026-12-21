@@ -171,6 +171,19 @@ private:
   void putRiseFallValues(const RiseFallValues *values);
   void putMinMaxFloat(const MinMaxFloatValues &values);
 
+  std::string sortName(const Pin *pin) const;
+  std::string sortName(const Net *net) const;
+  std::string sortName(const Instance *inst) const;
+  std::string sortName(const Port *port) const;
+  std::string sortName(const Cell *cell) const;
+  std::string sortName(const LibertyCell *cell) const;
+  std::string sortName(const LibertyPort *port) const;
+  std::string sortName(const Clock *clk) const;
+  std::string sortName(const PinClockPair &pin_clk) const;
+  template <typename Container>
+  std::vector<typename Container::value_type>
+  sortedByName(const Container &objects) const;
+
   DbWriter &writer_;
   Sdc *sdc_;
   const Network *network_;
@@ -347,6 +360,113 @@ DbSdcWriter::putMinMaxFloat(const MinMaxFloatValues &values)
 }
 
 ////////////////////////////////////////////////////////////////
+//
+// Sdc keeps many constraints in containers ordered by object address, which
+// differs from run to run. They are written in name order so that the file is
+// reproducible. The newline keeps the parts of a compound name apart.
+
+std::string
+DbSdcWriter::sortName(const Pin *pin) const
+{
+  return network_->pathName(pin);
+}
+
+std::string
+DbSdcWriter::sortName(const Net *net) const
+{
+  return network_->pathName(net);
+}
+
+std::string
+DbSdcWriter::sortName(const Instance *inst) const
+{
+  return network_->pathName(inst);
+}
+
+std::string
+DbSdcWriter::sortName(const Port *port) const
+{
+  return std::string(network_->name(port));
+}
+
+std::string
+DbSdcWriter::sortName(const Cell *cell) const
+{
+  return sta::format("{}\n{}", network_->name(network_->library(cell)),
+                     network_->name(cell));
+}
+
+std::string
+DbSdcWriter::sortName(const LibertyCell *cell) const
+{
+  return sta::format("{}\n{}", cell->libertyLibrary()->name(), cell->name());
+}
+
+std::string
+DbSdcWriter::sortName(const LibertyPort *port) const
+{
+  return sta::format("{}\n{}", sortName(port->libertyCell()), port->name());
+}
+
+std::string
+DbSdcWriter::sortName(const Clock *clk) const
+{
+  return clk ? clk->name() : "";
+}
+
+std::string
+DbSdcWriter::sortName(const PinClockPair &pin_clk) const
+{
+  return sta::format("{}\n{}", sortName(pin_clk.first),
+                     sortName(pin_clk.second));
+}
+
+// The object that names a set member or a map entry.
+template <typename Object>
+static const Object &
+sortObject(const Object &object)
+{
+  return object;
+}
+
+template <typename Object, typename Value>
+static const Object &
+sortObject(const std::pair<const Object, Value> &entry)
+{
+  return entry.first;
+}
+
+template <typename Container>
+std::vector<typename Container::value_type>
+DbSdcWriter::sortedByName(const Container &objects) const
+{
+  using Value = typename Container::value_type;
+  std::vector<std::pair<std::string, const Value*>> named;
+  named.reserve(objects.size());
+  for (const Value &object : objects)
+    named.emplace_back(sortName(sortObject(object)), &object);
+  std::sort(named.begin(), named.end(),
+            [](const auto &a, const auto &b) { return a.first < b.first; });
+  std::vector<Value> sorted;
+  sorted.reserve(named.size());
+  for (const auto &[name, object] : named)
+    sorted.push_back(*object);
+  return sorted;
+}
+
+std::vector<InputDelay*>
+dbSortedInputDelays(const Sdc *sdc)
+{
+  std::vector<InputDelay*> delays(sdc->inputDelays().begin(),
+                                  sdc->inputDelays().end());
+  std::sort(delays.begin(), delays.end(),
+            [](const InputDelay *a, const InputDelay *b) {
+              return a->index() < b->index();
+            });
+  return delays;
+}
+
+////////////////////////////////////////////////////////////////
 
 void
 DbSdcWriter::writeEnvironment()
@@ -373,14 +493,15 @@ DbSdcWriter::writeEnvironment()
       writer_.putF32(value);
     }
   }
-  for (const auto &[net, values] : sdc_->net_voltage_map_) {
+  for (const auto &[net, values] : sortedByName(sdc_->net_voltage_map_)) {
     kind(DbSdcKind::net_voltage);
     putNet(net);
     putMinMaxFloat(values);
   }
 
   for (const MinMax *min_max : MinMax::range()) {
-    for (const auto &[inst, pvt] : sdc_->instance_pvt_maps_[min_max->index()]) {
+    for (const auto &[inst, pvt]
+           : sortedByName(sdc_->instance_pvt_maps_[min_max->index()])) {
       kind(DbSdcKind::instance_pvt);
       writer_.putU8(static_cast<uint8_t>(min_max->index()));
       putInstance(inst);
@@ -491,7 +612,7 @@ DbSdcWriter::writeClockAttrs()
     }
   }
 
-  for (const auto &[pin, uncertainties] : sdc_->pin_clk_uncertainty_map_) {
+  for (const auto &[pin, uncertainties] : sortedByName(sdc_->pin_clk_uncertainty_map_)) {
     kind(DbSdcKind::pin_uncertainty);
     putPin(pin);
     putMinMaxFloat(*uncertainties);
@@ -537,21 +658,21 @@ DbSdcWriter::writeClockAttrs()
     putRiseFallMinMax(sdc_->clk_gating_check_->margins());
     writer_.putU8(static_cast<uint8_t>(sdc_->clk_gating_check_->activeValue()));
   }
-  for (const auto &[clk, check] : sdc_->clk_gating_check_map_) {
+  for (const auto &[clk, check] : sortedByName(sdc_->clk_gating_check_map_)) {
     kind(DbSdcKind::clock_gating_check);
     writer_.putU8(1);
     putClock(clk);
     putRiseFallMinMax(check->margins());
     writer_.putU8(static_cast<uint8_t>(check->activeValue()));
   }
-  for (const auto &[inst, check] : sdc_->inst_clk_gating_check_map_) {
+  for (const auto &[inst, check] : sortedByName(sdc_->inst_clk_gating_check_map_)) {
     kind(DbSdcKind::clock_gating_check);
     writer_.putU8(2);
     putInstance(inst);
     putRiseFallMinMax(check->margins());
     writer_.putU8(static_cast<uint8_t>(check->activeValue()));
   }
-  for (const auto &[pin, check] : sdc_->pin_clk_gating_check_map_) {
+  for (const auto &[pin, check] : sortedByName(sdc_->pin_clk_gating_check_map_)) {
     kind(DbSdcKind::clock_gating_check);
     writer_.putU8(3);
     putPin(pin);
@@ -559,7 +680,7 @@ DbSdcWriter::writeClockAttrs()
     writer_.putU8(static_cast<uint8_t>(check->activeValue()));
   }
 
-  for (const auto &[pin_clk, sense] : sdc_->clk_sense_map_) {
+  for (const auto &[pin_clk, sense] : sortedByName(sdc_->clk_sense_map_)) {
     kind(DbSdcKind::clock_sense);
     putPin(pin_clk.first);
     putClock(pin_clk.second);
@@ -587,7 +708,7 @@ DbSdcWriter::writeClockGroups()
 void
 DbSdcWriter::writePortDelays()
 {
-  for (InputDelay *delay : sdc_->inputDelays()) {
+  for (InputDelay *delay : dbSortedInputDelays(sdc_)) {
     kind(DbSdcKind::input_delay);
     putPin(delay->pin());
     const ClockEdge *clk_edge = delay->clkEdge();
@@ -600,7 +721,11 @@ DbSdcWriter::writePortDelays()
     writer_.putBool(delay->networkLatencyIncluded());
     putRiseFallMinMax(delay->delays());
   }
-  for (OutputDelay *delay : sdc_->outputDelays()) {
+  // Output delays have no index, so they are written in write_sdc order.
+  std::vector<OutputDelay*> output_delays(sdc_->outputDelays().begin(),
+                                          sdc_->outputDelays().end());
+  sort(output_delays, PortDelayLess(network_));
+  for (OutputDelay *delay : output_delays) {
     kind(DbSdcKind::output_delay);
     putPin(delay->pin());
     const ClockEdge *clk_edge = delay->clkEdge();
@@ -724,7 +849,7 @@ DbSdcWriter::writeExceptions()
 void
 DbSdcWriter::writeDataChecks()
 {
-  for (const auto &[to_pin, checks] : sdc_->data_checks_to_map_) {
+  for (const auto &[to_pin, checks] : sortedByName(sdc_->data_checks_to_map_)) {
     for (DataCheck *check : *checks) {
       kind(DbSdcKind::data_check);
       putPin(check->from());
@@ -757,11 +882,11 @@ DbSdcWriter::writeDisables()
     kind(DbSdcKind::disable_port);
     putPort(port);
   }
-  for (const LibertyPort *port : sdc_->disabled_lib_ports_) {
+  for (const LibertyPort *port : sortedByName(sdc_->disabled_lib_ports_)) {
     kind(DbSdcKind::disable_lib_port);
     putLibertyPort(port);
   }
-  for (const auto &[cell, disabled] : sdc_->disabled_cell_ports_) {
+  for (const auto &[cell, disabled] : sortedByName(sdc_->disabled_cell_ports_)) {
     kind(DbSdcKind::disable_cell_ports);
     putLibertyCell(cell);
     writer_.putBool(disabled->all());
@@ -776,17 +901,17 @@ DbSdcWriter::writeDisables()
     LibertyPortSet *from = disabled->from();
     writer_.putU32(from ? static_cast<uint32_t>(from->size()) : 0);
     if (from) {
-      for (const LibertyPort *port : *from)
+      for (const LibertyPort *port : sortedByName(*from))
         putLibertyPort(port);
     }
     LibertyPortSet *to = disabled->to();
     writer_.putU32(to ? static_cast<uint32_t>(to->size()) : 0);
     if (to) {
-      for (const LibertyPort *port : *to)
+      for (const LibertyPort *port : sortedByName(*to))
         putLibertyPort(port);
     }
   }
-  for (const auto &[inst, disabled] : sdc_->disabled_inst_ports_) {
+  for (const auto &[inst, disabled] : sortedByName(sdc_->disabled_inst_ports_)) {
     kind(DbSdcKind::disable_inst_ports);
     putInstance(inst);
     writer_.putBool(disabled->all());
@@ -801,13 +926,13 @@ DbSdcWriter::writeDisables()
     LibertyPortSet *from = disabled->from();
     writer_.putU32(from ? static_cast<uint32_t>(from->size()) : 0);
     if (from) {
-      for (const LibertyPort *port : *from)
+      for (const LibertyPort *port : sortedByName(*from))
         putLibertyPort(port);
     }
     LibertyPortSet *to = disabled->to();
     writer_.putU32(to ? static_cast<uint32_t>(to->size()) : 0);
     if (to) {
-      for (const LibertyPort *port : *to)
+      for (const LibertyPort *port : sortedByName(*to))
         putLibertyPort(port);
     }
   }
@@ -821,7 +946,8 @@ DbSdcWriter::writeDisables()
     writer_.putU8(1);
     putPin(pin);
   }
-  for (const LibertyCell *cell : sdc_->disabledClockGatingChecksLibCell()) {
+  for (const LibertyCell *cell
+         : sortedByName(sdc_->disabledClockGatingChecksLibCell())) {
     kind(DbSdcKind::disable_gating_check);
     writer_.putU8(2);
     putLibertyCell(cell);
@@ -831,12 +957,12 @@ DbSdcWriter::writeDisables()
 void
 DbSdcWriter::writeConstants()
 {
-  for (const auto &[pin, value] : sdc_->logicValues()) {
+  for (const auto &[pin, value] : sortedByName(sdc_->logicValues())) {
     kind(DbSdcKind::logic_value);
     putPin(pin);
     writer_.putU8(static_cast<uint8_t>(value));
   }
-  for (const auto &[pin, value] : sdc_->caseLogicValues()) {
+  for (const auto &[pin, value] : sortedByName(sdc_->caseLogicValues())) {
     kind(DbSdcKind::case_value);
     putPin(pin);
     writer_.putU8(static_cast<uint8_t>(value));
@@ -867,20 +993,12 @@ DbSdcWriter::writeLoads()
     for (const MinMax *min_max : MinMax::range())
       writer_.putBool(const_cast<NetWireCaps&>(caps).subtractPinCap(min_max));
   }
-  for (const auto &[net, values] : sdc_->net_res_map_) {
+  for (const auto &[net, values] : sortedByName(sdc_->net_res_map_)) {
     kind(DbSdcKind::net_resistance);
     putNet(net);
     putMinMaxFloat(values);
   }
-  // Port* map order follows allocation addresses, which change across restores,
-  // so sort by name before writing for a stable byte stream.
-  std::vector<std::pair<const Port*, InputDrive*>> input_drives(
-      sdc_->input_drive_map_.begin(), sdc_->input_drive_map_.end());
-  std::sort(input_drives.begin(), input_drives.end(),
-            [this](const auto &a, const auto &b) {
-              return network_->name(a.first) < network_->name(b.first);
-            });
-  for (const auto &[port, drive] : input_drives) {
+  for (const auto &[port, drive] : sortedByName(sdc_->input_drive_map_)) {
     kind(DbSdcKind::input_drive);
     putPort(port);
     putRiseFallMinMax(*drive->slews());
@@ -953,17 +1071,17 @@ DbSdcWriter::writeDerating()
       writeDeratingFactors(sdc_->derating_factors_->factors(type));
     }
   }
-  for (const auto &[net, factors] : sdc_->net_derating_factors_) {
+  for (const auto &[net, factors] : sortedByName(sdc_->net_derating_factors_)) {
     kind(DbSdcKind::derating_net);
     putNet(net);
     writeDeratingFactors(factors);
   }
-  for (const auto &[inst, factors] : sdc_->inst_derating_factors_) {
+  for (const auto &[inst, factors] : sortedByName(sdc_->inst_derating_factors_)) {
     kind(DbSdcKind::derating_inst);
     putInstance(inst);
     writeDeratingFactorsCell(factors);
   }
-  for (const auto &[cell, factors] : sdc_->cell_derating_factors_) {
+  for (const auto &[cell, factors] : sortedByName(sdc_->cell_derating_factors_)) {
     kind(DbSdcKind::derating_cell);
     putLibertyCell(cell);
     writeDeratingFactorsCell(factors);
@@ -973,55 +1091,55 @@ DbSdcWriter::writeDerating()
 void
 DbSdcWriter::writeDesignRules()
 {
-  for (const auto &[port, values] : sdc_->port_slew_limit_map_) {
+  for (const auto &[port, values] : sortedByName(sdc_->port_slew_limit_map_)) {
     kind(DbSdcKind::slew_limit_port);
     putPort(port);
     putMinMaxFloat(values);
   }
-  for (const auto &[cell, values] : sdc_->cell_slew_limit_map_) {
+  for (const auto &[cell, values] : sortedByName(sdc_->cell_slew_limit_map_)) {
     kind(DbSdcKind::slew_limit_cell);
     putCell(cell);
     putMinMaxFloat(values);
   }
-  for (const auto &[port, values] : sdc_->port_cap_limit_map_) {
+  for (const auto &[port, values] : sortedByName(sdc_->port_cap_limit_map_)) {
     kind(DbSdcKind::cap_limit_port);
     putPort(port);
     putMinMaxFloat(values);
   }
-  for (const auto &[pin, values] : sdc_->pin_cap_limit_map_) {
+  for (const auto &[pin, values] : sortedByName(sdc_->pin_cap_limit_map_)) {
     kind(DbSdcKind::cap_limit_pin);
     putPin(pin);
     putMinMaxFloat(values);
   }
-  for (const auto &[cell, values] : sdc_->cell_cap_limit_map_) {
+  for (const auto &[cell, values] : sortedByName(sdc_->cell_cap_limit_map_)) {
     kind(DbSdcKind::cap_limit_cell);
     putCell(cell);
     putMinMaxFloat(values);
   }
-  for (const auto &[port, values] : sdc_->port_fanout_limit_map_) {
+  for (const auto &[port, values] : sortedByName(sdc_->port_fanout_limit_map_)) {
     kind(DbSdcKind::fanout_limit_port);
     putPort(port);
     putMinMaxFloat(values);
   }
-  for (const auto &[cell, values] : sdc_->cell_fanout_limit_map_) {
+  for (const auto &[cell, values] : sortedByName(sdc_->cell_fanout_limit_map_)) {
     kind(DbSdcKind::fanout_limit_cell);
     putCell(cell);
     putMinMaxFloat(values);
   }
 
-  for (const auto &[pin, limit] : sdc_->pin_latch_borrow_limit_map_) {
+  for (const auto &[pin, limit] : sortedByName(sdc_->pin_latch_borrow_limit_map_)) {
     kind(DbSdcKind::latch_borrow_limit);
     writer_.putU8(0);
     putPin(pin);
     writer_.putF32(limit);
   }
-  for (const auto &[inst, limit] : sdc_->inst_latch_borrow_limit_map_) {
+  for (const auto &[inst, limit] : sortedByName(sdc_->inst_latch_borrow_limit_map_)) {
     kind(DbSdcKind::latch_borrow_limit);
     writer_.putU8(1);
     putInstance(inst);
     writer_.putF32(limit);
   }
-  for (const auto &[clk, limit] : sdc_->clk_latch_borrow_limit_map_) {
+  for (const auto &[clk, limit] : sortedByName(sdc_->clk_latch_borrow_limit_map_)) {
     kind(DbSdcKind::latch_borrow_limit);
     writer_.putU8(2);
     putClock(clk);
@@ -1032,19 +1150,19 @@ DbSdcWriter::writeDesignRules()
   writer_.putU8(0);
   putPin(nullptr);
   putRiseFallValues(&sdc_->min_pulse_width_);
-  for (const auto &[pin, values] : sdc_->pin_min_pulse_width_map_) {
+  for (const auto &[pin, values] : sortedByName(sdc_->pin_min_pulse_width_map_)) {
     kind(DbSdcKind::min_pulse_width);
     writer_.putU8(1);
     putPin(pin);
     putRiseFallValues(values);
   }
-  for (const auto &[inst, values] : sdc_->inst_min_pulse_width_map_) {
+  for (const auto &[inst, values] : sortedByName(sdc_->inst_min_pulse_width_map_)) {
     kind(DbSdcKind::min_pulse_width);
     writer_.putU8(2);
     putInstance(inst);
     putRiseFallValues(values);
   }
-  for (const auto &[clk, values] : sdc_->clk_min_pulse_width_map_) {
+  for (const auto &[clk, values] : sortedByName(sdc_->clk_min_pulse_width_map_)) {
     kind(DbSdcKind::min_pulse_width);
     writer_.putU8(3);
     putClock(clk);
