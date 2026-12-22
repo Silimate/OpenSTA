@@ -1,5 +1,5 @@
 # SILIMATE: ci.yml's macOS job, run nightly because hosted macOS runners are scarce. A pull
-# request that changes the macOS setup runs it too.
+# request that changes the macOS setup or CMake files runs it too.
 name: CI (macOS nightly)
 
 on:
@@ -10,6 +10,8 @@ on:
     paths:
       - '.github/workflows/test-macos.yml'
       - 'Brewfile'
+      - 'CMakeLists.txt'
+      - 'cmake/**'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
