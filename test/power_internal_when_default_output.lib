@@ -164,4 +164,35 @@ library (power_internal_when_default_output) {
       }
     }
   }
+  /* The when groups together are the same as the CK group of DFF_DEFAULT. */
+  cell (DFF_SPLIT_WHEN) {
+    ff (IQ, IQN) {
+      next_state : "D";
+      clocked_on : "CK";
+    }
+    pin (D) { direction : input; capacitance : 1.0; }
+    pin (EN) { direction : input; capacitance : 1.0; }
+    pin (CK) { direction : input; capacitance : 1.0; clock : true; }
+    pin (Q) {
+      direction : output;
+      function : "IQ";
+      internal_power () {
+        related_pin : "CK";
+        when : "EN";
+        rise_power (scalar) { values ("20.0"); }
+        fall_power (scalar) { values ("20.0"); }
+      }
+      internal_power () {
+        related_pin : "CK";
+        when : "!EN";
+        rise_power (scalar) { values ("20.0"); }
+        fall_power (scalar) { values ("20.0"); }
+      }
+      internal_power () {
+        related_pin : "D";
+        rise_power (scalar) { values ("4.0"); }
+        fall_power (scalar) { values ("4.0"); }
+      }
+    }
+  }
 }

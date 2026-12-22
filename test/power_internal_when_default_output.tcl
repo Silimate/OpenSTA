@@ -10,5 +10,5 @@ set_power_activity -pins u_and/Z -activity 0.25 -duty 0.25
 set_power_activity -pins u_xor/Z -activity 0.5 -duty 0.5
 set_power_activity -pins u_dff/Q -activity 0.25 -duty 0.5
 set_power_activity -pins u_edge/Z -activity 0.5 -duty 0.5
-set_power_activity -pins {u_default/Q u_never/Q} -activity 0.25 -duty 0.5
-report_power -instances {u_and u_xor u_dff u_edge u_default u_never} -digits 4
+set_power_activity -pins {u_default/Q u_never/Q u_split/Q} -activity 0.25 -duty 0.5
+report_power -instances {u_and u_xor u_dff u_edge u_default u_never u_split} -digits 4
