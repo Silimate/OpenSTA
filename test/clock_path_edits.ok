@@ -1,0 +1,95 @@
+initial
+Clock clk
+  0.097 source latency r1/CK ^
+ -0.216 target latency r2/CK ^
+  0.000 CRPR
+--------------
+ -0.120 hold skew
+
+clock slew
+Clock clk
+  0.186 source latency r1/CK ^
+ -0.321 target latency r2/CK ^
+  0.000 CRPR
+--------------
+ -0.135 hold skew
+
+source latency
+Clock clk
+  1.186 source latency r1/CK ^
+ -1.321 target latency r2/CK ^
+  0.000 CRPR
+--------------
+ -0.135 hold skew
+
+derate
+Clock clk
+  1.186 source latency r1/CK ^
+ -1.482 target latency r2/CK ^
+ -0.093 CRPR
+--------------
+ -0.389 hold skew
+
+slack 9.394
+resize b2
+Clock clk
+  1.244 source latency r1/CK ^
+ -1.559 target latency r2/CK ^
+ -0.122 CRPR
+--------------
+ -0.437 hold skew
+
+slack 9.394
+remove b2
+Clock clk
+  1.186 source latency r1/CK ^
+ -1.401 target latency r2/CK ^
+ -0.093 CRPR
+--------------
+ -0.308 hold skew
+
+slack 9.394
+Startpoint: r2 (rising edge-triggered flip-flop clocked by clk)
+Endpoint: q (output port clocked by clk_o)
+Path Group: clk_o
+Path Type: max
+
+  Delay    Time   Description
+---------------------------------------------------------
+   0.00    0.00   clock clk (rise edge)
+   1.00    1.00   clock source latency
+   0.00    1.00 ^ clk (in)
+   0.28    1.28 ^ b1/Z (BUF_X1)
+   0.12    1.40 ^ b3/Z (BUF_X1)
+   0.00    1.40 ^ r2/CK (DFF_X1)
+   0.45    1.86 ^ r2/Q (DFF_X1)
+   0.00    1.86 ^ q (out)
+           1.86   data arrival time
+
+  10.00   10.00   clock clk_o (rise edge)
+   1.00   11.00   clock source latency
+   0.00   11.00 ^ clk (in)
+   0.19   11.19 ^ b1/Z (BUF_X1)
+   0.08   11.27 ^ b3/Z (BUF_X1)
+   0.05   11.32 ^ b4/Z (BUF_X1)
+   0.00   11.32 ^ clk_o (out)
+   0.13   11.45   clock reconvergence pessimism
+  -0.20   11.25   output external delay
+          11.25   data required time
+---------------------------------------------------------
+          11.25   data required time
+          -1.86   data arrival time
+---------------------------------------------------------
+           9.39   slack (MET)
+
+
+max slew
+
+Pin                                    Limit    Slew   Slack
+------------------------------------------------------------
+clk                                     0.05    1.00   -0.95 (VIOLATED)
+b1/A                                    0.05    1.00   -0.95 (VIOLATED)
+b1/Z                                    0.05    0.06   -0.01 (VIOLATED)
+b3/A                                    0.05    0.06   -0.01 (VIOLATED)
+r1/CK                                   0.05    0.06   -0.01 (VIOLATED)
+

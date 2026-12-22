@@ -3230,6 +3230,9 @@ void
 Sta::clkSkewPreamble()
 {
   ensureClkArrivals();
+  // The cached skews reference clock paths.
+  if (search_->clkPathsChanged())
+    clk_skews_->clear();
 }
 
 void
