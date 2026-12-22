@@ -196,6 +196,7 @@ record_public_tests {
   get_property_empty
   get_property_flags
   include_error_line
+  input_delay_hier_pin_edit
   input_delay_ref_pin_rebuild
   inst_props
   levelize_loop_cut_move

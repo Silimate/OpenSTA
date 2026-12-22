@@ -1,0 +1,6 @@
+port 686.243225
+set 486.243256
+change 386.243256
+Warning 8001: CCS receiver capacitance and output current data is not saved to the stadb; the restored session uses the NLDM tables only.
+write 0
+unset 686.243225
