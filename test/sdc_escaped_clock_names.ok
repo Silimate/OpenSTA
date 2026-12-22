@@ -1,0 +1,81 @@
+######## read_sdc, sta_sdc_name_folding 0 ########
+Warning 351: clock 'u_blk\/clk_g' not found.
+Warning 351: clock 'gen_clk\[0\]' not found.
+Warning 138: sdc_escaped_clock_names.sdc line 10, clock arg 'u_blk\/clk_g' clock not found.
+Warning 351: clock 'u_blk\/clk_g' not found.
+Warning 351: clock 'gen_clk\[0\]' not found.
+Warning 101: sdc_escaped_clock_names.sdc line 14, object 'u_blk\/clk_g' not found.
+Warning 471: sdc_escaped_clock_names.sdc line 14, no valid objects specified for -from.
+###############################################################################
+# Created by write_sdc
+###############################################################################
+current_design sdc_escaped_clock_names
+###############################################################################
+# Timing Constraints
+###############################################################################
+create_clock -name u_blk/clk_g -period 10.0000 [get_ports {clk}]
+create_clock -name gen_clk[0] -period 8.0000 [get_ports {clk2}]
+create_clock -name u_blk/ff -period 6.0000 
+set_clock_groups -name group1 -asynchronous \
+
+set_input_delay 2.0000 -add_delay [get_ports {d}]
+###############################################################################
+# Environment
+###############################################################################
+###############################################################################
+# Design Rules
+###############################################################################
+######## read_sdc, sta_sdc_name_folding 1 ########
+Warning 2740: SDC object 'u_blk\/clk_g' resolved to 'u_blk/clk_g' by name folding (escaped clock name).
+Warning 2740: SDC object 'gen_clk\[0\]' resolved to 'gen_clk[0]' by name folding (escaped clock name).
+###############################################################################
+# Created by write_sdc
+###############################################################################
+current_design sdc_escaped_clock_names
+###############################################################################
+# Timing Constraints
+###############################################################################
+create_clock -name u_blk/clk_g -period 10.0000 [get_ports {clk}]
+set_clock_uncertainty 0.2500 u_blk/clk_g
+create_clock -name gen_clk[0] -period 8.0000 [get_ports {clk2}]
+create_clock -name u_blk/ff -period 6.0000 
+set_clock_latency 1.5000 [get_clocks {gen_clk[0]}]
+set_clock_groups -name group1 -asynchronous \
+ -group [get_clocks {gen_clk[0]}]\
+ -group [get_clocks {u_blk/clk_g}]
+set_input_delay 2.0000 -clock [get_clocks {u_blk/clk_g}] -add_delay [get_ports {d}]
+set_false_path\
+    -from [get_clocks {u_blk/clk_g}]\
+    -to [get_cells {u_blk/ff}]
+###############################################################################
+# Environment
+###############################################################################
+###############################################################################
+# Design Rules
+###############################################################################
+######## get_clocks ########
+Warning 2740: SDC object 'u_blk\/clk*' resolved to 'u_blk/clk_g' by name folding (escaped clock name).
+get_clocks {u_blk\/clk*} -> {u_blk/clk_g}
+Warning 351: clock 'no_such\/clk' not found.
+get_clocks {no_such\/clk} -> {}
+get_clocks -regexp {gen_clk\[0\]} -> {{gen_clk[0]}}
+Warning 351: clock 'no_such\/clk' not found.
+get_clocks -regexp {no_such\/clk} -> {}
+######## a clock defined with the escape ########
+Warning 2740: SDC object 'u_esc/clk' resolved to 'u_esc\/clk' by name folding (escaped clock name).
+get_clocks {u_esc/clk} -> {{u_esc\/clk}}
+######## exact names win ########
+get_clocks {u_blk\/clk_g} -> {{u_blk\/clk_g}}
+get_clocks {u_blk/clk_g} -> {u_blk/clk_g}
+######## ambiguous names stay unresolved ########
+Warning 2742: SDC object 'u_amb/x/clk' is ambiguous under name folding (2 candidates: 'u_amb/x\/clk', 'u_amb\/x/clk'); not resolved.
+Warning 351: clock 'u_amb/x/clk' not found.
+get_clocks {u_amb/x/clk} -> {}
+Warning 2741: SDC object 'u_amb/x/*' resolved to 'u_amb/x\/clk' and 1 more by name folding (escaped clock name).
+get_clocks {u_amb/x/*} -> {{u_amb/x\/clk} {u_amb\/x/clk}}
+######## sta_case_insensitive_matching 1 ########
+Warning 2740: SDC object 'U_BLK\/FF' resolved to 'u_blk/ff' by name folding (escaped clock name).
+get_clocks {U_BLK\/FF} -> {u_blk/ff}
+Warning 351: clock 'u_amb/x/clk' not found.
+get_clocks {u_amb/x/clk} -> {}
+Warning 138: sdc_escaped_clock_names.tcl line 64, clock arg 'no_such\/clk' clock not found.

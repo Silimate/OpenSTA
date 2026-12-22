@@ -40,6 +40,33 @@
 
 using namespace sta;
 
+// SILIMATE: name folding (TCL variable sta_sdc_name_folding) for a clock
+// query that matched nothing. SDC writers escape the '/' and '[]' in clock
+// names (get_clocks {u_blk\/clk}), but a clock name is a plain string, not a
+// path, so the clock is usually defined without the escapes.
+static ClockSeq
+findClocksFolded(const Sdc *sdc,
+                 const PatternMatch *pattern)
+{
+  Sta *sta = Sta::sta();
+  const SdcNetwork *sdc_network = sdcNameFoldingNetwork(sta->cmdNetwork());
+  if (sdc_network == nullptr || pattern->isRegexp())
+    return {};
+  ClockSeq matches = sdc->findClocksUnescaped(pattern);
+  if (matches.empty())
+    return matches;
+  std::vector<std::string> names;
+  for (const Clock *clk : matches)
+    names.emplace_back(clk->name());
+  if (matches.size() > 1 && !patternWildcards(pattern->pattern())) {
+    sdc_network->reportFoldAmbiguous(pattern->pattern(), names);
+    return {};
+  }
+  sdc_network->reportFoldRescue(pattern->pattern(), names,
+                                " (escaped clock name)");
+  return matches;
+}
+
 %}
 
 ////////////////////////////////////////////////////////////////
@@ -1408,6 +1435,22 @@ find_clock(std::string name)
   return sdc->findClock(name);
 }
 
+// find_clock for SDC clock arguments: an exact miss retries by name folding.
+Clock *
+find_clock_sdc(std::string name)
+{
+  Sta *sta = Sta::sta();
+  Sdc *sdc = sta->cmdSdc();
+  Clock *clk = sdc->findClock(name);
+  if (clk == nullptr && !patternWildcards(name)) {
+    PatternMatch matcher(name);
+    ClockSeq matches = findClocksFolded(sdc, &matcher);
+    if (matches.size() == 1)
+      clk = matches[0];
+  }
+  return clk;
+}
+
 bool
 is_clock_src(const Pin *pin)
 {
@@ -1447,7 +1490,10 @@ find_clocks_complete(ClockSeq *collection,
     quiet,
     filter_expression,
     [&](PatternMatch *m) {
-      return sdc->findClocksMatching(m);
+      ClockSeq matches = sdc->findClocksMatching(m);
+      if (matches.empty())
+        matches = findClocksFolded(sdc, m);
+      return matches;
   });
 }
 

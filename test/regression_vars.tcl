@@ -164,6 +164,7 @@ record_public_tests {
   disable_clock_gating_check_pin
   disable_clock_gating_check_port
   disable_clock_gating_check_sdc
+  disable_timing_hier_pin_reload
   disconnect_load_delay
   disconnect_mcp_pin
   dmp_two_pole_reduce
@@ -264,6 +265,7 @@ record_public_tests {
   report_json2
   reset_path
   sdc_compat
+  sdc_escaped_clock_names
   sdc_hpin_delete
   sdc_move_constraints
   sdc_move_hpin
@@ -294,6 +296,7 @@ record_public_tests {
   stadb_graph
   stadb_liberty
   stadb_network
+  stadb_order
   stadb_parasitics
   stadb_partial
   stadb_property_inventory

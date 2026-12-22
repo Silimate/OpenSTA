@@ -187,9 +187,9 @@ DbSearchWriter::collect()
   for (uint32_t i = 0; i < sorted.size(); i++)
     exception_ids_[sorted[i]] = i;
 
-  // Restoring the sdc section numbers the input delays by position too.
-  for (InputDelay *input_delay : dbInputDelays(sdc_))
-    input_delay_ids_.try_emplace(input_delay, input_delay_ids_.size());
+  int32_t input_delay_id = 0;
+  for (const InputDelay *input_delay : dbSortedInputDelays(sdc_))
+    input_delay_ids_[input_delay] = input_delay_id++;
 }
 
 uint32_t
@@ -319,16 +319,11 @@ DbSearchWriter::writeTag(const Tag *tag)
   pool_.putU32(clk_info_id);
   pool_.putU8(static_cast<uint8_t>(tag->minMaxIndex()));
   pool_.putBool(tag->isClock());
-  InputDelay *input_delay = tag->inputDelay();
-  int32_t input_delay_id = -1;
-  if (input_delay) {
-    auto itr = input_delay_ids_.find(input_delay);
-    if (itr == input_delay_ids_.end())
-      throw DbUnsupported("stadb search tag references an input delay that is "
-                          "not in the sdc");
-    input_delay_id = itr->second;
-  }
-  pool_.putI32(input_delay_id);
+  // A path whose input delay was removed keeps the tag until it is searched
+  // again. The delay is gone, so it is written as none.
+  auto input_delay = input_delay_ids_.find(tag->inputDelay());
+  pool_.putI32(input_delay == input_delay_ids_.end() ? -1
+               : input_delay->second);
   pool_.putBool(tag->isSegmentStart());
   putExceptionStates(tag);
 }
@@ -383,10 +378,14 @@ DbSearchWriter::putTagRef(DbWriter &out, const Tag *tag)
 // Generated clock source paths are found through a filter exception that is
 // built from the clock rather than from the sdc, so it is not in the file and
 // its tags cannot be named. Those tags are left behind by that search and no
-// vertex path refers to them, so dropping them changes nothing.
+// vertex path refers to them, so dropping them changes nothing. The same goes
+// for the tags a removed input delay leaves behind.
 bool
 DbSearchWriter::tagIsWritable(const Tag *tag) const
 {
+  const InputDelay *input_delay = tag->inputDelay();
+  if (input_delay && !input_delay_ids_.contains(input_delay))
+    return false;
   ExceptionStateSet *states = tag->states();
   if (states) {
     for (ExceptionState *state : *states) {
@@ -394,9 +393,7 @@ DbSearchWriter::tagIsWritable(const Tag *tag) const
         return false;
     }
   }
-  // A tag can outlive an input delay that has since been removed.
-  InputDelay *input_delay = tag->inputDelay();
-  return input_delay == nullptr || input_delay_ids_.contains(input_delay);
+  return true;
 }
 
 // Every writable tag in the pool, in the order the indices were handed out,
@@ -633,12 +630,7 @@ DbSearchReader::collect()
   exceptions_.assign(sdc_->exceptions().begin(), sdc_->exceptions().end());
   sort(exceptions_, ExceptionPathLess(network_));
 
-  for (InputDelay *input_delay : sdc_->inputDelays()) {
-    size_t index = input_delay->index();
-    if (input_delays_.size() <= index)
-      input_delays_.resize(index + 1, nullptr);
-    input_delays_[index] = input_delay;
-  }
+  input_delays_ = dbSortedInputDelays(sdc_);
 }
 
 Vertex *

@@ -898,6 +898,9 @@ public:
   InputDrive *findInputDrive(Port *port) const;
   Clock *findClock(std::string_view name) const;
   ClockSeq findClocksMatching(PatternMatch *pattern) const;
+  // SILIMATE: clocks matching pattern when the backslash escapes in the
+  // pattern and in the clock names are ignored (u_blk\/clk finds u_blk/clk).
+  ClockSeq findClocksUnescaped(const PatternMatch *pattern) const;
   // True if pin is defined as a clock source (pin may be hierarchical).
   bool isClock(const Pin *pin) const;
   // True if pin is a clock source vertex.

@@ -295,6 +295,13 @@ public:
   // bus bit names (dout*0* finds dout[0]), then folded names.
   PortSeq findPortsFolded(const Cell *cell,
                           const PatternMatch *pattern) const;
+  // Report a rescued or ambiguous query once. Public for clock queries,
+  // which are resolved in Sdc instead of the network.
+  void reportFoldRescue(std::string_view query,
+                        const std::vector<std::string> &targets,
+                        std::string_view rule) const;
+  void reportFoldAmbiguous(std::string_view query,
+                           const std::vector<std::string> &candidates) const;
 
   // The following member functions are inherited from the
   // Network class work as is:
@@ -378,11 +385,6 @@ protected:
                              PinSeq &pins) const;
   const Pin *clockPinAlias(const Instance *inst,
                            std::string_view port_name) const;
-  void reportFoldRescue(std::string_view query,
-                        const std::vector<std::string> &targets,
-                        std::string_view rule) const;
-  void reportFoldAmbiguous(std::string_view query,
-                           const std::vector<std::string> &candidates) const;
 
   // Owned; built on the first folded lookup.
   mutable SdcNameFoldIndex *fold_index_{nullptr};

@@ -35,6 +35,12 @@ class InputDelay;
 class Sdc;
 class Sta;
 
+// Input delays in creation order. The sdc section writes them in this order,
+// and the search section refers to them by their position in it: the reader
+// numbers them from zero, so an index does not survive a removed delay.
+std::vector<InputDelay*>
+dbSortedInputDelays(const Sdc *sdc);
+
 // The SDC section is a tagged record stream rather than a struct dump. The
 // constraint kinds have almost nothing in common with each other, and new ones
 // appear upstream regularly, so a stream that a reader can extend one tag at a
@@ -109,10 +115,5 @@ enum class DbSdcKind : uint8_t {
 
 void writeStaDbSdc(DbWriter &writer, Sta *sta);
 void readStaDbSdc(DbReader &reader, Sta *sta);
-
-// Input delays in the order they are written. Restoring them numbers them in
-// this order, so a tag refers to its input delay by position here.
-std::vector<InputDelay*>
-dbInputDelays(const Sdc *sdc);
 
 } // namespace sta

@@ -245,6 +245,7 @@ Sdc::clear()
   disabled_edges_.clear();
   disabled_cell_ports_.clear();
   disabled_inst_ports_.clear();
+  disabled_wire_edges_.clear();
 
   disabled_clk_gating_checks_inst_.clear();
   disabled_clk_gating_checks_pin_.clear();
@@ -1838,6 +1839,27 @@ Sdc::findClocksMatching(PatternMatch *pattern) const
       if (pattern->match(clk->name()))
         matches.push_back(clk);
     }
+  }
+  return matches;
+}
+
+static std::string
+removeEscapes(std::string_view name)
+{
+  std::string unescaped(name);
+  std::erase(unescaped, '\\');
+  return unescaped;
+}
+
+ClockSeq
+Sdc::findClocksUnescaped(const PatternMatch *pattern) const
+{
+  ClockSeq matches;
+  std::string unescaped = removeEscapes(pattern->pattern());
+  PatternMatch matcher(unescaped, pattern);
+  for (Clock *clk : clocks_) {
+    if (matcher.match(removeEscapes(clk->name())))
+      matches.push_back(clk);
   }
   return matches;
 }
