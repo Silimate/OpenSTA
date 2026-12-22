@@ -291,6 +291,7 @@ Search::clear()
   initVars();
 
   arrivals_seeded_ = false;
+  genclk_arrivals_invalid_ = false;
   requireds_exist_ = false;
   requireds_seeded_ = false;
   tns_exists_ = false;
@@ -438,6 +439,7 @@ Search::deletePaths(Vertex *vertex)
              vertex->to_string(this));
   TagGroup *tag_group = tagGroup(vertex);
   if (tag_group) {
+    recordClkPathsChanged(tag_group);
     vertex->deletePaths();
     tag_group->decrRefCount();
   }
@@ -503,6 +505,7 @@ Search::findFilteredArrivals(ExceptionFrom *from,
                              bool unconstrained,
                              bool thru_latches)
 {
+  ensureGenclkInsertionDelays();
   unconstrained_paths_ = unconstrained;
   checkFromThrusTo(from, thrus, to);
   filter_from_ = from;
@@ -537,7 +540,7 @@ Search::deleteFilteredArrivals()
         || thrus) {
       for (Vertex *vertex : filtered_arrivals_) {
         deletePathsIncr(vertex);
-        arrivalInvalid(vertex);
+        arrivalInvalidQueue(vertex);
         requiredInvalid(vertex);
       }
       bool check_filter_arrivals = false;
@@ -741,6 +744,7 @@ void
 Search::deleteVertexBefore(Vertex *vertex)
 {
   if (arrivals_exist_) {
+    arrivalInvalidGenclk(vertex);
     deletePathsIncr(vertex);
     arrival_iter_->deleteVertexBefore(vertex);
     invalid_arrivals_.erase(vertex);
@@ -773,7 +777,9 @@ Search::deleteEdgeBefore(Edge *edge)
 bool
 Search::arrivalsValid()
 {
-  return arrivals_exist_ && invalid_arrivals_.empty();
+  return arrivals_exist_
+    && !genclk_arrivals_invalid_
+    && invalid_arrivals_.empty();
 }
 
 void
@@ -789,11 +795,11 @@ Search::arrivalsInvalid()
     deleteTags();
     for (const Mode *mode : modes_)
       mode->genclks()->clear();
+    genclk_arrivals_invalid_ = false;
     deleteFilter();
     arrivals_seeded_ = false;
     requireds_exist_ = false;
     requireds_seeded_ = false;
-    clk_arrivals_valid_ = false;
     clk_gated_.clear();
     clk_gates_valid_ = false;
     arrival_iter_->clear();
@@ -823,15 +829,47 @@ void
 Search::arrivalInvalid(Vertex *vertex)
 {
   if (arrivals_exist_) {
-    debugPrint(debug_, "search", 2, "arrival invalid {}",
-               vertex->to_string(this));
-    if (!arrival_iter_->inQueue(vertex)) {
-      // Lock for StaDelayCalcObserver called by delay calc threads.
-      LockGuard lock(invalid_arrivals_lock_);
-      invalid_arrivals_.insert(vertex);
-    }
-    tnsInvalid(vertex);
+    arrivalInvalidGenclk(vertex);
+    arrivalInvalidQueue(vertex);
   }
+}
+
+// Invalidate genclk insertion delays if vertex is in a genclk source path.
+void
+Search::arrivalInvalidGenclk(const Vertex *vertex)
+{
+  if (!genclk_arrivals_invalid_.load(std::memory_order_relaxed)) {
+    for (const Mode *mode : modes_) {
+      if (mode->genclks()->isInsertionDelayFanin(vertex)) {
+        debugPrint(debug_, "search", 2, "genclk arrivals invalid");
+        genclk_arrivals_invalid_.store(true, std::memory_order_relaxed);
+        break;
+      }
+    }
+  }
+}
+
+void
+Search::ensureGenclkInsertionDelays()
+{
+  // The insertion-delay search uses the graph's path storage. Drop existing
+  // arrivals before rebuilding it so they cannot reference overwritten paths.
+  if (genclk_arrivals_invalid_)
+    arrivalsInvalid();
+  for (const Mode *mode : modes_)
+    mode->genclks()->ensureInsertionDelays();
+}
+
+void
+Search::arrivalInvalidQueue(Vertex *vertex)
+{
+  debugPrint(debug_, "search", 2, "arrival invalid {}", vertex->to_string(this));
+  if (!arrival_iter_->inQueue(vertex)) {
+    // Lock for StaDelayCalcObserver called by delay calc threads.
+    LockGuard lock(invalid_arrivals_lock_);
+    invalid_arrivals_.insert(vertex);
+  }
+  tnsInvalid(vertex);
 }
 
 // Move any pending arrival/requireds to invalid before relevelization.
@@ -840,7 +878,7 @@ Search::levelsChangedBefore()
 {
   if (arrivals_exist_) {
     arrival_iter_->clear([this] (Vertex *vertex) {
-      arrivalInvalid(vertex);
+      arrivalInvalidQueue(vertex);
     });
 
     required_iter_->clear([this] (Vertex *vertex) {
@@ -855,7 +893,7 @@ Search::levelChangedBefore(Vertex *vertex)
   if (arrivals_exist_) {
     arrival_iter_->remove(vertex);
     required_iter_->remove(vertex);
-    arrivalInvalid(vertex);
+    arrivalInvalidQueue(vertex);
     requiredInvalid(vertex);
   }
 }
@@ -926,15 +964,27 @@ Search::requiredInvalid(Vertex *vertex)
 void
 Search::findClkArrivals()
 {
-  if (!clk_arrivals_valid_) {
-    debugPrint(debug_, "search", 1, "find clk arrivals");
-    arrival_visitor_->init(false, true, eval_pred_);
-    arrival_iter_->ensureSize();
-    enqueueClkRoots();
-    enqueueInvalidClks();
-    findArrivals2(levelize_->maxLevel());
-  }
-  clk_arrivals_valid_ = true;
+  ensureGenclkInsertionDelays();
+  debugPrint(debug_, "search", 1, "find clk arrivals");
+  arrival_visitor_->init(false, true, eval_pred_);
+  arrival_iter_->ensureSize();
+  enqueueClkRoots();
+  enqueueInvalidClks();
+  findArrivals2(levelize_->maxLevel());
+}
+
+bool
+Search::clkPathsChanged()
+{
+  return clk_paths_changed_.exchange(false);
+}
+
+void
+Search::recordClkPathsChanged(const TagGroup *tag_group)
+{
+  if (tag_group->hasClkTag()
+      && !clk_paths_changed_.load(std::memory_order_relaxed))
+    clk_paths_changed_.store(true, std::memory_order_relaxed);
 }
 
 bool
@@ -1107,6 +1157,7 @@ Search::findAllArrivals()
 void
 Search::findAllArrivals(bool thru_latches)
 {
+  ensureGenclkInsertionDelays();
   arrival_visitor_->init(false, false, eval_pred_);
   arrival_iter_->ensureSize();
 
@@ -1135,6 +1186,7 @@ Search::findArrivals()
 void
 Search::findArrivals(Level level)
 {
+  ensureGenclkInsertionDelays();
   arrival_visitor_->init(false, false, eval_pred_);
   arrival_iter_->ensureSize();
   findArrivals1(level);
@@ -1206,8 +1258,6 @@ void
 Search::findArrivalsSeed()
 {
   if (!arrivals_seeded_) {
-    for (const Mode *mode : modes_)
-      mode->genclks()->ensureInsertionDelays();
     seedArrivals();
     arrivals_seeded_ = true;
   }
@@ -2827,6 +2877,9 @@ Search::setVertexArrivals(Vertex *vertex,
     TagGroup *prev_tag_group = tagGroup(vertex);
     Path *prev_paths = vertex->paths();
     TagGroup *tag_group = findTagGroup(tag_bldr);
+    recordClkPathsChanged(tag_group);
+    if (prev_tag_group)
+      recordClkPathsChanged(prev_tag_group);
     if (tag_group == prev_tag_group)
       tag_bldr->copyPaths(tag_group, prev_paths);
     else {

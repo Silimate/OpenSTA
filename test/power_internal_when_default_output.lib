@@ -87,4 +87,112 @@ library (power_internal_when_default_output) {
       }
     }
   }
+  /* The when groups have only rise power and the default only fall power. */
+  cell (XOR_EDGE_DEFAULT) {
+    pin (A) { direction : input; capacitance : 1.0; }
+    pin (B) { direction : input; capacitance : 1.0; }
+    pin (Z) {
+      direction : output;
+      function : "A ^ B";
+      internal_power () {
+        related_pin : "A";
+        when : "B";
+        rise_power (scalar) { values ("1.0"); }
+      }
+      internal_power () {
+        related_pin : "A";
+        when : "!B";
+        rise_power (scalar) { values ("1.0"); }
+      }
+      internal_power () {
+        related_pin : "A";
+        fall_power (scalar) { values ("3.0"); }
+      }
+    }
+  }
+  /* Default groups on both related pins. */
+  cell (DFF_DEFAULT) {
+    ff (IQ, IQN) {
+      next_state : "D";
+      clocked_on : "CK";
+    }
+    pin (D) { direction : input; capacitance : 1.0; }
+    pin (EN) { direction : input; capacitance : 1.0; }
+    pin (CK) { direction : input; capacitance : 1.0; clock : true; }
+    pin (Q) {
+      direction : output;
+      function : "IQ";
+      internal_power () {
+        related_pin : "CK";
+        rise_power (scalar) { values ("20.0"); }
+        fall_power (scalar) { values ("20.0"); }
+      }
+      internal_power () {
+        related_pin : "D";
+        rise_power (scalar) { values ("4.0"); }
+        fall_power (scalar) { values ("4.0"); }
+      }
+    }
+  }
+  /* With EN always 0 this is the same as DFF_DEFAULT. */
+  cell (DFF_NEVER_WHEN) {
+    ff (IQ, IQN) {
+      next_state : "D";
+      clocked_on : "CK";
+    }
+    pin (D) { direction : input; capacitance : 1.0; }
+    pin (EN) { direction : input; capacitance : 1.0; }
+    pin (CK) { direction : input; capacitance : 1.0; clock : true; }
+    pin (Q) {
+      direction : output;
+      function : "IQ";
+      internal_power () {
+        related_pin : "CK";
+        when : "EN";
+        rise_power (scalar) { values ("8.0"); }
+        fall_power (scalar) { values ("8.0"); }
+      }
+      internal_power () {
+        related_pin : "CK";
+        rise_power (scalar) { values ("20.0"); }
+        fall_power (scalar) { values ("20.0"); }
+      }
+      internal_power () {
+        related_pin : "D";
+        rise_power (scalar) { values ("4.0"); }
+        fall_power (scalar) { values ("4.0"); }
+      }
+    }
+  }
+  /* The when groups together are the same as the CK group of DFF_DEFAULT. */
+  cell (DFF_SPLIT_WHEN) {
+    ff (IQ, IQN) {
+      next_state : "D";
+      clocked_on : "CK";
+    }
+    pin (D) { direction : input; capacitance : 1.0; }
+    pin (EN) { direction : input; capacitance : 1.0; }
+    pin (CK) { direction : input; capacitance : 1.0; clock : true; }
+    pin (Q) {
+      direction : output;
+      function : "IQ";
+      internal_power () {
+        related_pin : "CK";
+        when : "EN";
+        rise_power (scalar) { values ("20.0"); }
+        fall_power (scalar) { values ("20.0"); }
+      }
+      internal_power () {
+        related_pin : "CK";
+        when : "!EN";
+        rise_power (scalar) { values ("20.0"); }
+        fall_power (scalar) { values ("20.0"); }
+      }
+      internal_power () {
+        related_pin : "D";
+        rise_power (scalar) { values ("4.0"); }
+        fall_power (scalar) { values ("4.0"); }
+      }
+    }
+  }
 }

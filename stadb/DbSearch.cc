@@ -472,7 +472,6 @@ DbSearchWriter::writeFlags()
 {
   writer_.putBool(search_->arrivals_exist_);
   writer_.putBool(search_->arrivals_seeded_);
-  writer_.putBool(search_->clk_arrivals_valid_);
   writer_.putBool(search_->requireds_exist_);
   writer_.putBool(search_->requireds_seeded_);
   writer_.putBool(search_->found_downstream_clk_pins_);
@@ -917,7 +916,6 @@ DbSearchReader::readFlags()
 {
   search_->arrivals_exist_ = reader_.getBool();
   search_->arrivals_seeded_ = reader_.getBool();
-  search_->clk_arrivals_valid_ = reader_.getBool();
   search_->requireds_exist_ = reader_.getBool();
   search_->requireds_seeded_ = reader_.getBool();
   search_->found_downstream_clk_pins_ = reader_.getBool();

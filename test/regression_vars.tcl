@@ -148,6 +148,7 @@ record_public_tests {
   case_insensitive_matching
   clock_delete_inst
   clock_gated_registers
+  clock_path_edits
   clock_set_collections
   collections
   constraint_modes
@@ -254,6 +255,7 @@ record_public_tests {
   prima_singular
   read_saif_null_instance
   read_sdc_gzip
+  read_sdf_cond
   read_sdf_width
   read_spef_twice
   remove_input_delay
