@@ -242,6 +242,7 @@ record_public_tests {
   power_pin_delete
   power_clock_gate_test_enable
   power_delay_change
+  power_delete_clock
   power_leakage_when_output
   power_seq_state_leakage
   power_slew_limit
