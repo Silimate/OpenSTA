@@ -44,10 +44,17 @@ connect_pin gclk clk_buf/A
 connect_pin buffered_clk clk_buf/Y
 connect_pin buffered_clk ff_gated/CLK
 
-# Neither measured leaf should trigger the sweep.
+# The sweep does not visit an ungated clock, so this buffer's output keeps the clock rate.
+make_instance free_buf BUFx2_ASAP7_75t_R
+make_net buffered_free_clk
+connect_pin clk free_buf/A
+connect_pin buffered_free_clk free_buf/Y
+
+# No measured leaf should trigger the sweep.
 read_saif -scope top power_annotated_leaf.saif
 report_leaf_power ff_gated
 report_leaf_power clk_buf
+report_leaf_power free_buf
 
 # The period still limits the flop output when the clock rate is measured.
 create_clock -name clk -period 200 [get_ports clk]

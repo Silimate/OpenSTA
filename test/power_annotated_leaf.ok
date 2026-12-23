@@ -30,7 +30,7 @@
       Power      Power      Power      Power (Watts)
 --------------------------------------------
    7.29e-08   2.45e-07   4.98e-10   3.18e-07 ff_gated
-Annotated 2 pin activities.
+Annotated 3 pin activities.
    Internal  Switching    Leakage      Total
       Power      Power      Power      Power (Watts)
 --------------------------------------------
@@ -47,6 +47,14 @@ Annotated 2 pin activities.
       Power      Power      Power      Power (Watts)
 --------------------------------------------
    1.01e-08   2.33e-09   1.34e-10   1.26e-08 clk_buf
+   Internal  Switching    Leakage      Total
+      Power      Power      Power      Power (Watts)
+--------------------------------------------
+   1.00e-07   0.00e+00   1.34e-10   1.00e-07 free_buf
+   Internal  Switching    Leakage      Total
+      Power      Power      Power      Power (Watts)
+--------------------------------------------
+   1.00e-07   0.00e+00   1.34e-10   1.00e-07 free_buf
    Internal  Switching    Leakage      Total
       Power      Power      Power      Power (Watts)
 --------------------------------------------
