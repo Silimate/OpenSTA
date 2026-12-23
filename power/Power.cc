@@ -96,6 +96,8 @@ static bool
 isPositiveUnate(const LibertyCell *cell,
                 const LibertyPort *from,
                 const LibertyPort *to);
+static bool
+measuredActivity(const PwrActivity &activity);
 
 static EnumNameMap<PwrActivityOrigin> pwr_activity_origin_map = {
     {PwrActivityOrigin::global, "global"},
@@ -1229,9 +1231,11 @@ Power::ensureActivities(const Scene *scene,
       // Fully annotated leaf (fast path), evaluate it alone and skip the design sweep.
       if (inst && annotatedLeaf(inst)) {
         // Scene invalidation does not clear these; drop stale Q from a prior scene.
-        // TODO: a period change still reuses the cached clock density.
-        activity_map_.clear();
-        seq_activity_map_.clear();
+        // clear() would walk design-sized bucket arrays for every leaf.
+        activity_map_.erase(activity_map_.begin(), activity_map_.end());
+        seq_activity_map_.erase(seq_activity_map_.begin(), seq_activity_map_.end());
+        launch_period_cache_.erase(launch_period_cache_.begin(),
+                                   launch_period_cache_.end());
         findInstActivities(inst);
         return;
       }
@@ -1293,10 +1297,11 @@ Power::annotatedLeaf(const Instance *inst)
   // Sweep enters a leaf through loads; drivers are computed from those.
   while (annotated && pin_iter->hasNext()) {
     const Pin *pin = pin_iter->next();
-    // SAIF/user, ungated clocks, and unconnected loads do not need a driver visit.
+    // SAIF/user, measured or ungated clocks, and unconnected loads need no driver visit.
     annotated = !network_->isLoad(pin) || network_->net(pin) == nullptr
       || (clk_network->isClock(pin)
-          ? !clkActivityPropagated(pin)
+          ? (hasUserActivity(pin) && measuredActivity(userActivity(pin)))
+            || !clkActivityPropagated(pin)
           : hasUserActivity(pin));
   }
   delete pin_iter;
@@ -1357,9 +1362,17 @@ Power::findInstActivities(const Instance *inst)
   while (pin_iter->hasNext()) {
     const Pin *pin = pin_iter->next();
     Vertex *vertex = graph_->pinLoadVertex(pin);
-    // Clocks already have activity; do not walk through them.
-    if (vertex && network_->isLoad(pin) && !clk_network->isClock(pin))
-      visitor.visit(vertex);
+    // The sweep only visits clocks that propagated activity reaches.
+    if (vertex && network_->isLoad(pin)
+        && (!clk_network->isClock(pin) || clkActivityPropagated(pin))) {
+      if (network_->net(pin) || hasUserActivity(pin))
+        visitor.visit(vertex);
+      else {
+        // The sweep seeds unconnected inputs as roots.
+        setActivity(pin, input_activity_);
+        bfs.enqueueAdjacentVertices(vertex, scene_->mode());
+      }
+    }
   }
   delete pin_iter;
   // Q density uses this scene's clock, so always recompute on the fast path.

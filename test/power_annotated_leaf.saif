@@ -1,0 +1,11 @@
+(SAIFILE
+  (SAIFVERSION "2.0")
+  (TIMESCALE 1ns)
+  (DURATION 1000)
+  (INSTANCE top
+    (INSTANCE clk_buf
+      (NET (A (T0 950) (T1 50) (TC 20))))
+    (INSTANCE free_buf
+      (NET (A (T0 950) (T1 50) (TC 20))))
+    (INSTANCE ff_gated
+      (NET (CLK (T0 950) (T1 50) (TC 20))))))
