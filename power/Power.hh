@@ -165,6 +165,7 @@ protected:
   bool hasActivity(const Pin *pin);
   void setActivity(const Pin *pin,
 		   PwrActivity &activity);
+  const PwrActivity *measuredActivity(const Pin *pin) const;
   PwrActivity findActivity(const Pin *pin);
   void reportPowerRowJson(std::string_view type,
                           const PowerResult &power,

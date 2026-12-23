@@ -22,3 +22,52 @@
       Power      Power      Power      Power (Watts)
 --------------------------------------------
    1.57e-07   2.45e-07   4.86e-10   4.03e-07 ff_free
+   Internal  Switching    Leakage      Total
+      Power      Power      Power      Power (Watts)
+--------------------------------------------
+   7.29e-08   2.45e-07   4.98e-10   3.18e-07 ff_gated
+   Internal  Switching    Leakage      Total
+      Power      Power      Power      Power (Watts)
+--------------------------------------------
+   7.29e-08   2.45e-07   4.98e-10   3.18e-07 ff_gated
+Annotated 2 pin activities.
+   Internal  Switching    Leakage      Total
+      Power      Power      Power      Power (Watts)
+--------------------------------------------
+   4.03e-08   1.22e-07   5.00e-10   1.63e-07 ff_gated
+   Internal  Switching    Leakage      Total
+      Power      Power      Power      Power (Watts)
+--------------------------------------------
+   4.03e-08   1.22e-07   5.00e-10   1.63e-07 ff_gated
+   Internal  Switching    Leakage      Total
+      Power      Power      Power      Power (Watts)
+--------------------------------------------
+   1.01e-08   2.33e-09   1.34e-10   1.26e-08 clk_buf
+   Internal  Switching    Leakage      Total
+      Power      Power      Power      Power (Watts)
+--------------------------------------------
+   1.01e-08   2.33e-09   1.34e-10   1.26e-08 clk_buf
+   Internal  Switching    Leakage      Total
+      Power      Power      Power      Power (Watts)
+--------------------------------------------
+   2.93e-08   6.13e-08   5.00e-10   9.11e-08 ff_gated
+   Internal  Switching    Leakage      Total
+      Power      Power      Power      Power (Watts)
+--------------------------------------------
+   2.93e-08   6.13e-08   5.00e-10   9.11e-08 ff_gated
+   Internal  Switching    Leakage      Total
+      Power      Power      Power      Power (Watts)
+--------------------------------------------
+   4.03e-08   1.22e-07   5.00e-10   1.63e-07 ff_gated
+   Internal  Switching    Leakage      Total
+      Power      Power      Power      Power (Watts)
+--------------------------------------------
+   4.03e-08   1.22e-07   5.00e-10   1.63e-07 ff_gated
+   Internal  Switching    Leakage      Total
+      Power      Power      Power      Power (Watts)
+--------------------------------------------
+   3.66e-08   1.22e-07   5.00e-10   1.60e-07 ff_gated
+   Internal  Switching    Leakage      Total
+      Power      Power      Power      Power (Watts)
+--------------------------------------------
+   3.66e-08   1.22e-07   5.00e-10   1.60e-07 ff_gated

@@ -146,6 +146,10 @@ void
 Power::activitiesInvalid()
 {
   activities_valid_ = false;
+  // Clock constraints can change within a scene. Leaf reports use these
+  // periods to limit the density of propagated outputs.
+  if (!launch_period_cache_.empty())
+    launch_period_cache_.clear();
   instance_powers_valid_ = false;
   instance_powers_.clear();
 }
@@ -1211,7 +1215,6 @@ Power::ensureActivities(const Scene *scene,
   if (scene != scene_) {
     scene_ = scene;
     activitiesInvalid();
-    launch_period_cache_.clear();
   }
 
   if (!activities_valid_) {
@@ -1228,10 +1231,10 @@ Power::ensureActivities(const Scene *scene,
       }
       // Fully annotated leaf (fast path), evaluate it alone and skip the design sweep.
       if (inst && annotatedLeaf(inst)) {
-        // Scene invalidation does not clear these; drop stale Q from a prior scene.
-        // TODO: a period change still reuses the cached clock density.
-        activity_map_.clear();
-        seq_activity_map_.clear();
+        // Drop stale activities without clearing a design-sized bucket array
+        // for each leaf after a previous full sweep.
+        activity_map_.erase(activity_map_.begin(), activity_map_.end());
+        seq_activity_map_.erase(seq_activity_map_.begin(), seq_activity_map_.end());
         findInstActivities(inst);
         return;
       }
@@ -1241,7 +1244,6 @@ Power::ensureActivities(const Scene *scene,
 
       ActivitySrchPred activity_srch_pred(this);
       BfsFwdIterator bfs(BfsIndex::other, &activity_srch_pred, this);
-      launch_period_cache_.clear();
       seedActivities(bfs);
       seedFuncLessOutputActivities(bfs);
       PropActivityVisitor visitor(this, scene_->mode(), &bfs);
@@ -1293,7 +1295,7 @@ Power::annotatedLeaf(const Instance *inst)
   // Sweep enters a leaf through loads; drivers are computed from those.
   while (annotated && pin_iter->hasNext()) {
     const Pin *pin = pin_iter->next();
-    // SAIF/user, ungated clocks, and unconnected loads do not need a driver visit.
+    // Only connected loads that depend on their drivers need a sweep.
     annotated = !network_->isLoad(pin) || network_->net(pin) == nullptr
       || (clk_network->isClock(pin)
           ? !clkActivityPropagated(pin)
@@ -1306,6 +1308,9 @@ Power::annotatedLeaf(const Instance *inst)
 bool
 Power::clkActivityPropagated(const Pin *clk_pin)
 {
+  if (measuredActivity(clk_pin))
+    return false;
+
   const Mode *mode = scene_->mode();
   const ClkNetwork *clk_network = mode->clkNetwork();
   ActivitySrchPred activity_srch_pred(this);
@@ -1357,8 +1362,17 @@ Power::findInstActivities(const Instance *inst)
   while (pin_iter->hasNext()) {
     const Pin *pin = pin_iter->next();
     Vertex *vertex = graph_->pinLoadVertex(pin);
-    // Clocks already have activity; do not walk through them.
-    if (vertex && network_->isLoad(pin) && !clk_network->isClock(pin))
+    if (!vertex || !network_->isLoad(pin))
+      continue;
+    // Visit measured clocks too, so a clock buffer computes its output.
+    if (clk_network->isClock(pin) && !measuredActivity(pin))
+      continue;
+    if (!network_->net(pin) && !hasUserActivity(pin)) {
+      // The full sweep seeds unconnected inputs as roots.
+      setActivity(pin, input_activity_);
+      bfs.enqueueAdjacentVertices(vertex, scene_->mode());
+    }
+    else
       visitor.visit(vertex);
   }
   delete pin_iter;
@@ -2338,11 +2352,14 @@ Power::pinActivity(const Pin *pin,
   return findActivity(pin);
 }
 
-static bool
-measuredActivity(const PwrActivity &activity)
+const PwrActivity *
+Power::measuredActivity(const Pin *pin) const
 {
-  PwrActivityOrigin origin = activity.origin();
-  return origin == PwrActivityOrigin::vcd || origin == PwrActivityOrigin::saif;
+  const PwrActivity *activity = findKeyValuePtr(user_activity_map_, pin);
+  if (activity && (activity->origin() == PwrActivityOrigin::vcd
+                   || activity->origin() == PwrActivityOrigin::saif))
+    return activity;
+  return nullptr;
 }
 
 PwrActivity
@@ -2365,12 +2382,10 @@ Power::findActivity(const Pin *pin)
       // The SDC assumes the clock runs ungated
       float density = 2.0 / clk->period();
       float duty = clockDuty(clk);
-      const auto measured = user_activity_map_.find(pin);
       // A waveform that measured the pin sets its rate and duty
-      if (measured != user_activity_map_.end()
-          && measuredActivity(measured->second)) {
-        duty = measured->second.duty();
-        density = measured->second.density();
+      if (const PwrActivity *measured = measuredActivity(pin)) {
+        duty = measured->duty();
+        density = measured->density();
       }
       return PwrActivity(density, duty, PwrActivityOrigin::clock);
     }
