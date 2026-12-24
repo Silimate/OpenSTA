@@ -1,0 +1,56 @@
+Library: asap7_small
+Cell: BUFx2_ASAP7_75t_R
+Arc sense: positive_unate
+Arc type: combinational
+A ^ -> Y ^
+Pi model C2=6.700 Rpi=2.420 C1=7.226, Ceff=11.342
+P = 1.000 V = 0.700 T = 25.000
+------- input_net_transition = 61.163
+|       total_output_net_capacitance = 11.342
+|        5.760     11.520
+v      --------------------
+40.000 | 37.123     48.677
+80.000 | 44.615     56.231
+Table value = 52.315
+PVT scale factor = 1.000
+Delay = 52.315
+
+------- input_net_transition = 61.163
+|       total_output_net_capacitance = 11.342
+|        5.760     11.520
+v      --------------------
+40.000 | 29.387     53.994
+80.000 | 30.547     54.578
+Table value = 53.550
+PVT scale factor = 1.000
+Slew = 53.550
+Driver waveform slew = 70.623
+
+.............................................
+
+A v -> Y v
+Pi model C2=6.700 Rpi=2.420 C1=7.226, Ceff=10.787
+P = 1.000 V = 0.700 T = 25.000
+------- input_net_transition = 54.485
+|       total_output_net_capacitance = 10.787
+|        5.760     11.520
+v      --------------------
+40.000 | 38.706     48.423
+80.000 | 48.101     57.923
+Table value = 50.623
+PVT scale factor = 1.000
+Delay = 50.623
+
+------- input_net_transition = 54.485
+|       total_output_net_capacitance = 10.787
+|        5.760     11.520
+v      --------------------
+40.000 | 24.212     42.773
+80.000 | 25.837     43.836
+Table value = 40.823
+PVT scale factor = 1.000
+Slew = 40.823
+Driver waveform slew = 56.982
+
+.............................................
+

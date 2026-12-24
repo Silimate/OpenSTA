@@ -1,0 +1,32 @@
+Warning 1578: No liberty POCV/LVF models found.
+Startpoint: r2 (rising edge-triggered flip-flop clocked by clk)
+Endpoint: r3 (rising edge-triggered flip-flop clocked by clk)
+Path Group: clk
+Path Type: max
+
+    Slew    Delay     Time   Description
+-------------------------------------------------------------------
+   0.000    0.000    0.000   clock clk (rise edge)
+            0.000    0.000   clock network delay (propagated)
+  10.000    0.000    0.000 ^ r2/CLK (DFFHQx4_ASAP7_75t_R)
+  35.200   78.560   78.560 ^ r2/Q (DFFHQx4_ASAP7_75t_R)
+  61.163   17.216   95.776 ^ u1/A (BUFx2_ASAP7_75t_R)
+  64.893   50.330  146.106 ^ u1/Y (BUFx2_ASAP7_75t_R)
+  82.658   18.880  164.986 ^ u2/B (AND2x2_ASAP7_75t_R)
+  66.800   56.184  221.169 ^ u2/Y (AND2x2_ASAP7_75t_R)
+  84.577   18.814  239.983 ^ r3/D (DFFHQx4_ASAP7_75t_R)
+                   239.983   data arrival time
+
+   0.000  500.000  500.000   clock clk (rise edge)
+            0.000  500.000   clock network delay (propagated)
+            0.000  500.000   clock reconvergence pessimism
+                   500.000 ^ r3/CLK (DFFHQx4_ASAP7_75t_R)
+          -21.262  478.738   library setup time
+                   478.738   data required time
+-------------------------------------------------------------------
+                   478.738   data required time
+                  -239.983   data arrival time
+-------------------------------------------------------------------
+                   238.754   slack (MET)
+
+

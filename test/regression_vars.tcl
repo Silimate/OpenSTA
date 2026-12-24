@@ -147,6 +147,8 @@ record_public_tests {
   bidirect_pad_fanout
   case_insensitive_matching
   ccs_ceff1
+  ccs_ceff2
+  ccs_ceff3
   clock_delete_inst
   clock_gated_registers
   clock_path_edits
