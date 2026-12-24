@@ -246,6 +246,7 @@ record_public_tests {
   power_default_activity2
   power_default_activity3
   power_delay_change
+  power_delete_clock
   power_leakage_when_output
   power_seq_state_leakage
   power_slew_limit
