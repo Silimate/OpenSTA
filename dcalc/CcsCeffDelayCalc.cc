@@ -93,6 +93,7 @@ CcsCeffDelayCalc::gateDelay(const Pin *drvr_pin,
                             const Scene *scene,
                             const MinMax *min_max)
 {
+  drvr_pin_ = drvr_pin;
   in_slew_ = delayAsFloat(in_slew);
   load_cap_ = load_cap;
   parasitics_ = scene->parasitics(min_max);
