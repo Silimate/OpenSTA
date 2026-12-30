@@ -24,3 +24,7 @@ report_slacks "r1 pruned at u2"
 # r2 replaces r1 at u1 and is pruned at u2.
 wire_delay r2/Q u1/A2 0.8
 report_slacks "r2 pruned at u2"
+# Changing the clock groups keeps the required times that are still to be found.
+wire_delay u1/ZN u2/A1 0.4
+set_clock_groups -asynchronous -group [get_clocks clk]
+report_slacks "later at u2 with clock groups"

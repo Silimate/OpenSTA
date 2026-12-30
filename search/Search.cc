@@ -817,9 +817,7 @@ void
 Search::requiredsInvalid()
 {
   debugPrint(debug_, "search", 1, "requireds invalid");
-  requireds_exist_ = false;
   requireds_seeded_ = false;
-  invalid_requireds_.clear();
   tns_exists_ = false;
   clearWorstSlack();
   invalid_tns_.clear();
@@ -2887,16 +2885,10 @@ Search::setVertexArrivals(Vertex *vertex,
       Path *paths = new Path[path_count];
       if (prev_tag_group)
         prev_tag_group->decrRefCount();
-      // A new tag needs a required time, and at an endpoint the clocks may
-      // have changed.
+      // The required times depend on the tags, here and at fanins with a tag
+      // that crpr prunes here, so find them again instead of copying them.
       requiredInvalid(vertex);
-      // Fanins approximate the required time of a tag that crpr pruned here.
-      if (requireds_exist_)
-        graph_->visitFanins(vertex, eval_pred_, [this] (Vertex *fanin) {
-          requiredInvalid(fanin);
-        });
-      tag_bldr->copyPaths(tag_group, paths,
-                          requireds_exist_ ? prev_tag_group : nullptr, prev_paths);
+      tag_bldr->copyPaths(tag_group, paths, nullptr, nullptr);
       vertex->setPaths(paths);
       vertex->setTagGroupIndex(tag_group->index());
       tag_group->incrRefCount();
@@ -4080,8 +4072,8 @@ Search::wnsTnsPreamble()
   findAllArrivals();
   // Required times are only needed at endpoints.
   if (requireds_seeded_) {
-    for (auto itr = invalid_requireds_.begin(); itr != invalid_requireds_.end();) {
-      Vertex *vertex = *itr;
+    required_iter_->ensureSize();
+    for (Vertex *vertex : invalid_requireds_) {
       debugPrint(debug_, "search", 2, "tns update required {}",
                  vertex->to_string(this));
       if (isEndpoint(vertex)) {
@@ -4092,11 +4084,11 @@ Search::wnsTnsPreamble()
         // the required time is requested later.
         if (vertex->hasFanout())
           required_iter_->enqueue(vertex);
-        itr = invalid_requireds_.erase(itr);
       }
       else
-        itr++;
+        required_iter_->enqueue(vertex);
     }
+    invalid_requireds_.clear();
   }
   else
     seedRequireds();
