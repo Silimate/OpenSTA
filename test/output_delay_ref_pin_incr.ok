@@ -1,6 +1,15 @@
 initial
+r3/Q 447.237610
+worst slack min 48.60
+later reference pin
+r3/Q 527.237610
+worst slack min -31.40
+moved reference pin
 r3/Q 431.584534
 worst slack min 64.25
-later reference pin
+later moved reference pin
 r3/Q 511.584503
 worst slack min -15.75
+reference pin without a clock
+r3/Q INF
+worst slack min 85.47

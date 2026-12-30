@@ -1459,8 +1459,9 @@ ArrivalVisitor::constrainedRequiredsInvalid(Vertex *vertex,
                                             bool is_clk)
 {
   Pin *pin = vertex->pin();
-  if (is_clk && search_->requiredsExist()) {
-    // Output delays with the pin as -reference_pin, which can be a driver.
+  if (search_->requiredsExist()) {
+    // Output delays with the pin as -reference_pin, which can be a driver
+    // and can have lost its clock.
     for (const Mode *mode : modes_) {
       const Sdc *sdc = mode->sdc();
       if (sdc->isOutputDelayRefPin(pin)) {
