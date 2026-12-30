@@ -155,6 +155,7 @@ record_public_tests {
   clock_set_collections
   collections
   constraint_modes
+  crpr_incr_required
   dcalc_cond_disabled_slew
   dcalc_incr_annotated_load_slew
   dcalc_incr_out_to_out_arc

@@ -2887,10 +2887,14 @@ Search::setVertexArrivals(Vertex *vertex,
       Path *paths = new Path[path_count];
       if (prev_tag_group)
         prev_tag_group->decrRefCount();
-      if (isEndpoint(vertex))
-        // When the tag group changes the endpoint clocks may have changed
-        // which invalidates the required time.
-        requiredInvalid(vertex);
+      // A new tag needs a required time, and at an endpoint the clocks may
+      // have changed.
+      requiredInvalid(vertex);
+      // Fanins approximate the required time of a tag that crpr pruned here.
+      if (requireds_exist_)
+        graph_->visitFanins(vertex, eval_pred_, [this] (Vertex *fanin) {
+          requiredInvalid(fanin);
+        });
       tag_bldr->copyPaths(tag_group, paths,
                           requireds_exist_ ? prev_tag_group : nullptr, prev_paths);
       vertex->setPaths(paths);
