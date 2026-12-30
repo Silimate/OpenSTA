@@ -985,6 +985,7 @@ public:
   // Output delays on leaf_pin.
   OutputDelaySet *outputDelaysLeafPin(const Pin *leaf_pin) const;
   [[nodiscard]] bool hasOutputDelay(const Pin *leaf_pin) const;
+  [[nodiscard]] bool isOutputDelayRefPin(const Pin *pin) const;
 
   // set_input_delay or set_output_delay defined on pin.
   bool hasPortDelays(const Pin *pin);
@@ -1501,6 +1502,7 @@ protected:
   OutputDelaysPinMap output_delay_pin_map_;
   // Output delays on hierarchical pins are indexed by the load pins.
   OutputDelaysPinMap output_delay_leaf_pin_map_;
+  PinSet output_delay_ref_pins_;
 
   PortSlewLimitMap port_slew_limit_map_;
   CellSlewLimitMap cell_slew_limit_map_;

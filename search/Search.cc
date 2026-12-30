@@ -1459,6 +1459,20 @@ ArrivalVisitor::constrainedRequiredsInvalid(Vertex *vertex,
                                             bool is_clk)
 {
   Pin *pin = vertex->pin();
+  if (is_clk && search_->requiredsExist()) {
+    // Output delays with the pin as -reference_pin, which can be a driver.
+    for (const Mode *mode : modes_) {
+      const Sdc *sdc = mode->sdc();
+      if (sdc->isOutputDelayRefPin(pin)) {
+        for (OutputDelay *output_delay : sdc->outputDelays()) {
+          if (output_delay->refPin() == pin) {
+            for (const Pin *output : output_delay->leafPins())
+              search_->requiredInvalid(output);
+          }
+        }
+      }
+    }
+  }
   if (network_->isLoad(pin) && search_->requiredsExist()) {
     if (is_clk && network_->isCheckClk(pin)) {
       VertexOutEdgeIterator edge_iter(vertex, graph_);
