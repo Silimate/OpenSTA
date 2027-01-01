@@ -388,24 +388,24 @@ ReportAnnotated::pinPeriodAnnotation(Vertex *vertex) const
 {
   if (!vertex->isBidirectDriver()) {
     const Pin *pin = vertex->pin();
-    // The effective minimum period uses the max analysis point.
-    DcalcAPIndex ap_index = scene_->dcalcAnalysisPtIndex(MinMax::max());
-    bool annotated = graph_->pinPeriodAnnotation(pin, ap_index).has_value();
     const LibertyPort *port = network_->libertyPort(pin);
-    float period;
-    bool exists = false;
-    if (port)
+    if (port) {
+      float period;
+      bool exists;
       port->minPeriod(period, exists);
-    if (exists || annotated) {
-      VertexOutEdgeIterator edges(vertex, graph_);
-      while (edges.hasNext()) {
-        Edge *edge = edges.next();
-        if (edge->role() == TimingRole::period()
-            && edge->to(graph_) == vertex
-            && edge->timingArcSet()->arcCount() != 0)
-          return std::nullopt;
+      if (exists) {
+        VertexOutEdgeIterator edges(vertex, graph_);
+        while (edges.hasNext()) {
+          Edge *edge = edges.next();
+          if (edge->role() == TimingRole::period()
+              && edge->to(graph_) == vertex
+              && edge->timingArcSet()->arcCount() != 0)
+            return std::nullopt;
+        }
+        // The effective minimum period uses the max analysis point.
+        DcalcAPIndex ap_index = scene_->dcalcAnalysisPtIndex(MinMax::max());
+        return graph_->pinPeriodAnnotation(pin, ap_index).has_value();
       }
-      return annotated;
     }
   }
   return std::nullopt;

@@ -1912,17 +1912,10 @@ GraphDelayCalc::minPeriod(const Pin *pin,
     }
   }
   if (!exists) {
-    // SDF annotation, which does not need a Liberty period check.
-    auto annotation = graph_->pinPeriodAnnotation(pin, dcalc_ap_index);
-    if (annotation) {
-      min_period = *annotation;
-      exists = true;
-    }
-  }
-  if (!exists) {
     // Liberty port min_period attribute.
     LibertyPort *port = network_->libertyPort(pin);
     if (port) {
+      auto annotation = graph_->pinPeriodAnnotation(pin, dcalc_ap_index);
       Instance *inst = network_->instance(pin);
       for (const Mode *mode : modes_) {
         const Sdc *sdc = mode->sdc();
@@ -1931,11 +1924,17 @@ GraphDelayCalc::minPeriod(const Pin *pin,
         float min_period1 = 0.0;
         bool exists1 = false;
         port->minPeriod(op_cond, pvt, min_period1, exists1);
-        if (exists1
-            && (!exists
-                || min_period1 < min_period)) {
-          min_period = min_period1;
-          exists = true;
+        if (exists1) {
+          if (annotation) {
+            min_period = *annotation;
+            exists = true;
+            break;
+          }
+          if (!exists
+              || min_period1 < min_period) {
+            min_period = min_period1;
+            exists = true;
+          }
         }
       }
     }
