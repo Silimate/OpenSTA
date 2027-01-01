@@ -286,6 +286,7 @@ record_public_tests {
   read_saif_null_instance
   read_sdc_gzip
   read_sdf_cond
+  read_sdf_period_no_check
   read_sdf_width
   read_spef_twice
   remove_input_delay

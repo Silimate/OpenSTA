@@ -660,7 +660,8 @@ SdfReader::annotatePeriod(Pin *pin,
     bool has_pin_period = false;
     if (port)
       port->minPeriod(period, has_pin_period);
-    if (!has_pin_period)
+    if (!has_pin_period
+        && !port_spec->cond().empty())
       warn(205, "PERIOD annotation on {} has no Liberty pin period check.",
            network_->pathName(pin));
     else if (vertex

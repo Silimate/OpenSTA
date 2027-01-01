@@ -1,0 +1,6 @@
+Warning 205: read_sdf_period_no_check.sdf line 14, PERIOD annotation on r2/CK has no Liberty pin period check.
+                                                 Min        
+Pin                                   Period  Period   Slack
+------------------------------------------------------------
+r1/CK                                   2.00    5.00   -3.00 (VIOLATED)
+
