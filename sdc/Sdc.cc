@@ -148,6 +148,7 @@ Sdc::Sdc(Mode *mode,
 
   output_delay_pin_map_(PinIdLess(network_)),
   output_delay_leaf_pin_map_(PinIdLess(network_)),
+  output_delay_ref_pins_(network_),
 
   port_ext_cap_map_(network_),
   net_wire_cap_map_(network_),
@@ -228,6 +229,7 @@ Sdc::clear()
   output_delays_.clear();
   output_delay_pin_map_.clear();
   output_delay_leaf_pin_map_.clear();
+  output_delay_ref_pins_.clear();
 
   port_slew_limit_map_.clear();
   cell_slew_limit_map_.clear();
@@ -3551,8 +3553,10 @@ Sdc::setOutputDelay(const Pin *pin,
   }
 
   output_delay->setRefPin(ref_pin);
-  if (ref_pin)
+  if (ref_pin) {
     have_output_delay_ref_pins_ = true;
+    output_delay_ref_pins_.insert(ref_pin);
+  }
   output_delay->setSourceLatencyIncluded(source_latency_included);
   output_delay->setNetworkLatencyIncluded(network_latency_included);
 }
@@ -3630,6 +3634,12 @@ bool
 Sdc::hasOutputDelay(const Pin *leaf_pin) const
 {
   return output_delay_leaf_pin_map_.contains(leaf_pin);
+}
+
+bool
+Sdc::isOutputDelayRefPin(const Pin *pin) const
+{
+  return output_delay_ref_pins_.contains(pin);
 }
 
 void
@@ -6956,6 +6966,7 @@ Sdc::moveOutputDelays(const Pin *from,
     for (OutputDelay *output_delay : output_delays_) {
       if (output_delay->refPin() == from) {
         output_delay->setRefPin(to);
+        output_delay_ref_pins_.insert(to);
         moved = true;
       }
     }
@@ -7062,6 +7073,7 @@ Sdc::deletePortDelayReferences(const Pin *pin)
       if (output_delay->refPin() == pin)
         output_delay->setRefPin(nullptr);
     }
+    output_delay_ref_pins_.erase(pin);
   }
   while (OutputDelaySet *pin_output_delays = findKey(output_delay_pin_map_, pin))
     deleteOutputDelay(*pin_output_delays->begin());

@@ -246,6 +246,7 @@ record_public_tests {
   net_edit_delay6
   noise_delay_settings
   non_seq_timing
+  output_delay_ref_pin_incr
   package_require
   path_dedup_same_delay
   path_dedup_silimate
