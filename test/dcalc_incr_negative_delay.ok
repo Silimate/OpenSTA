@@ -1,0 +1,32 @@
+Startpoint: in (input port)
+Endpoint: out (output port)
+Path Group: unconstrained
+Path Type: max
+
+   Delay     Time   Description
+-----------------------------------------------------------
+   0.000    0.000 ^ input external delay
+   0.000    0.000 ^ in (in)
+  -0.045   -0.045 v u1/ZN (INV_X4)
+   0.000   -0.045 v out (out)
+           -0.045   data arrival time
+-----------------------------------------------------------
+(Path is unconstrained)
+
+
+Startpoint: in (input port)
+Endpoint: out (output port)
+Path Group: unconstrained
+Path Type: max
+
+   Delay     Time   Description
+-----------------------------------------------------------
+   0.000    0.000 ^ input external delay
+   0.000    0.000 ^ in (in)
+  -0.007   -0.007 v u1/ZN (INV_X4)
+   0.000   -0.007 v out (out)
+           -0.007   data arrival time
+-----------------------------------------------------------
+(Path is unconstrained)
+
+

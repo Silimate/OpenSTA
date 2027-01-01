@@ -1350,7 +1350,7 @@ GraphDelayCalc::annotateDelaySlew(Edge *edge,
     float gate_delay1 = delayAsFloat(delay);
     float prev_gate_delay1 = delayAsFloat(prev_gate_delay);
     if (prev_gate_delay1 == 0.0
-        || (std::abs(gate_delay1 - prev_gate_delay1) / prev_gate_delay1
+        || (std::abs(gate_delay1 - prev_gate_delay1) / std::abs(prev_gate_delay1)
             > incremental_delay_tolerance_))
       delay_changed = true;
     graph_->setArcDelay(edge, arc, ap_index, delay);

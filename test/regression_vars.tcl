@@ -161,6 +161,7 @@ record_public_tests {
   cmd_file_line
   dcalc_cond_disabled_slew
   dcalc_incr_annotated_load_slew
+  dcalc_incr_negative_delay
   dcalc_incr_out_to_out_arc
   dcalc_period_pulse_width
   define_scene_conflicting_args
