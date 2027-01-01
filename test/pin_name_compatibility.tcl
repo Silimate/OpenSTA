@@ -19,7 +19,7 @@ proc count { cmd } {
 # compatibility variable is on, then hit the same register clocks.
 ################################################################
 read_liberty ../examples/nangate45_typ.lib.gz
-read_verilog ../examples/example1.v
+read_verilog reg1_nangate45.v
 link_design top
 
 puts "######## CK cells, sta_pin_name_compatibility = 0 ########"

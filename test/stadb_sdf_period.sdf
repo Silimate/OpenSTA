@@ -1,0 +1,13 @@
+(DELAYFILE
+ (SDFVERSION "3.0")
+ (DESIGN "top")
+ (DIVIDER /)
+ (TIMESCALE 1ns)
+ (CELL
+  (CELLTYPE "gf180mcu_fd_ip_sram__sram128x8m8wm1")
+  (INSTANCE mem)
+  (TIMINGCHECK
+   (PERIOD CLK (20:21:22))
+  )
+ )
+)

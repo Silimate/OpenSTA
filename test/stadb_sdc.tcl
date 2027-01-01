@@ -9,7 +9,7 @@ set cold_sdc [make_result_file "stadb_sdc.cold.sdc"]
 set warm_sdc [make_result_file "stadb_sdc.warm.sdc"]
 
 set stadb_build {read_liberty ../examples/nangate45_slow.lib.gz
-read_verilog ../examples/example1.v
+read_verilog reg1_nangate45.v
 link_design top
 set_operating_conditions -analysis_type on_chip_variation slow
 set_voltage -min 0.95 1.05
@@ -118,7 +118,7 @@ stadb_check "sdc assigned timing" $cold $warm
 
 set propagated_file [make_result_file "stadb_sdc.propagated.stadb"]
 set propagated_build {read_liberty ../examples/nangate45_slow.lib.gz
-read_verilog ../examples/example1.v
+read_verilog reg1_nangate45.v
 link_design top
 create_clock -name pclk -period 10 clk1
 create_clock -name pinclk -period 10 clk2

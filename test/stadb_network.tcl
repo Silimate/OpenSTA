@@ -89,7 +89,7 @@ puts "network verilog_src present: [regexp {\"verilog_src\": \"[^\"]} $cold_a]"
 
 set user_file [make_result_file "stadb_network.user.stadb"]
 set user_build {read_liberty ../examples/nangate45_slow.lib.gz
-read_verilog ../examples/example1.v
+read_verilog reg1_nangate45.v
 link_design top
 create_clock -name clk -period 10 {clk1 clk2 clk3}
 define_property -object_type pin -type string owner

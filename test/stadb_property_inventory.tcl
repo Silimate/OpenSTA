@@ -49,7 +49,7 @@ foreach line [split $text "\n"] {
   }
 }
 
-# Round-trip dump of scalar properties on example1.
+# Round-trip dump of scalar properties on reg1_nangate45.
 set dump {
   foreach clk [get_clocks *] {
     stadb_dump_clock $clk
@@ -67,7 +67,7 @@ set dump {
 }
 
 set build {read_liberty ../examples/nangate45_slow.lib.gz
-read_verilog ../examples/example1.v
+read_verilog reg1_nangate45.v
 link_design top
 create_clock -name clk -period 10 {clk1 clk2 clk3}
 set_input_delay -clock clk 0 {in1 in2}

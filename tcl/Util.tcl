@@ -392,9 +392,14 @@ proc sdc_file_line { } {
     if { $type == "source" } {
       return [dict get [info frame $fr] line]
     }
-    if { [string match "include_file *" [dict get [info frame $fr] cmd]] } {
+    if { $type == "proc" \
+           && [string match "include_file *" [dict get [info frame $fr] cmd]] } {
       return $cmd_start_line
     }
+  }
+  # Command files on the command line are not included by a proc.
+  if { [info exists cmd_start_line] } {
+    return $cmd_start_line
   }
   return 1
 }

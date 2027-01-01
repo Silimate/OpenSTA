@@ -16,7 +16,7 @@ stadb_check "liberty only" $cold_l $warm_l
 
 set net_file [make_result_file "stadb_partial.net.stadb"]
 set net_build {read_liberty ../examples/nangate45_slow.lib.gz
-read_verilog ../examples/example1.v
+read_verilog reg1_nangate45.v
 link_design top
 create_clock -name clk -period 10 {clk1 clk2 clk3}}
 set net_dump {foreach inst [get_cells *] {
@@ -36,7 +36,7 @@ stadb_check "network no graph" $cold_n $warm_n
 # create_generated_clock levelizes (graph, no arrivals).
 set graph_file [make_result_file "stadb_partial.graph.stadb"]
 set graph_build {read_liberty ../examples/nangate45_slow.lib.gz
-read_verilog ../examples/example1.v
+read_verilog reg1_nangate45.v
 link_design top
 create_clock -name clk -period 10 {clk1 clk2 clk3}
 create_generated_clock -name gclk -source clk1 -divide_by 2 \

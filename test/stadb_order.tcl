@@ -11,7 +11,7 @@ set stadb_file3 [make_result_file "stadb_order.3.stadb"]
 set stadb_file4 [make_result_file "stadb_order.4.stadb"]
 
 set stadb_build {read_liberty ../examples/nangate45_slow.lib.gz
-read_verilog ../examples/example1.v
+read_verilog reg1_nangate45.v
 link_design top
 create_clock -name clk_a -period 10 clk1
 create_clock -name clk_b -period 11 clk2
@@ -87,7 +87,7 @@ puts "restored same bytes: [expr {
 # Search tags name input delays by position, which has to survive a removed
 # delay leaving a gap in the numbering.
 set delay_build {read_liberty ../examples/nangate45_slow.lib.gz
-read_verilog ../examples/example1.v
+read_verilog reg1_nangate45.v
 link_design top
 create_clock -name clk -period 10 {clk1 clk2 clk3}
 create_clock -name vclk -period 7

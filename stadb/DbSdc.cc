@@ -25,6 +25,7 @@
 #include "DbSdc.hh"
 
 #include <algorithm>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -858,12 +859,10 @@ DbSdcWriter::writeDataChecks()
       for (const RiseFall *from_rf : RiseFall::range()) {
         for (const RiseFall *to_rf : RiseFall::range()) {
           for (const MinMax *setup_hold : MinMax::range()) {
-            float margin;
-            bool exists;
-            check->margin(from_rf, to_rf, setup_hold, margin, exists);
-            writer_.putBool(exists);
-            if (exists)
-              writer_.putF32(margin);
+            std::optional<float> margin = check->margin(from_rf, to_rf, setup_hold);
+            writer_.putBool(margin.has_value());
+            if (margin)
+              writer_.putF32(*margin);
           }
         }
       }
@@ -978,12 +977,10 @@ DbSdcWriter::writeLoads()
     putRiseFallMinMax(ext_cap.pinCap());
     putRiseFallMinMax(ext_cap.wireCap());
     for (const MinMax *min_max : MinMax::range()) {
-      int fanout;
-      bool exists;
-      ext_cap.fanout(min_max, fanout, exists);
-      writer_.putBool(exists);
-      if (exists)
-        writer_.putI32(fanout);
+      std::optional<int> fanout = ext_cap.fanout(min_max);
+      writer_.putBool(fanout.has_value());
+      if (fanout)
+        writer_.putI32(*fanout);
     }
   }
   for (auto &[net, caps] : sdc_->net_wire_cap_map_) {
@@ -1006,12 +1003,10 @@ DbSdcWriter::writeLoads()
     // block, so it is flattened here into the same layout as the slews.
     for (const RiseFall *rf : RiseFall::range()) {
       for (const MinMax *min_max : MinMax::range()) {
-        float res;
-        bool exists;
-        drive->driveResistance(rf, min_max, res, exists);
-        writer_.putBool(exists);
-        if (exists)
-          writer_.putF32(res);
+        std::optional<float> res = drive->driveResistance(rf, min_max);
+        writer_.putBool(res.has_value());
+        if (res)
+          writer_.putF32(*res);
       }
     }
     for (const RiseFall *rf : RiseFall::range()) {

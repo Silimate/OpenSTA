@@ -1,4 +1,4 @@
-# .stadb smoke: analyzed example1 write/read round trip.
+# .stadb smoke: analyzed reg1_nangate45 write/read round trip.
 #
 # Restore checks run in a child so the cold and warm sessions are isolated.
 # Completeness of SDC/liberty/graph lives in the other stadb_* tests.
@@ -14,7 +14,7 @@ set_output_delay -clock clk -min 0.87654321 [get_ports out]
 set_false_path -from [get_ports in1] -to [get_ports out]}
 
 set stadb_build "read_liberty ../examples/nangate45_slow.lib.gz
-read_verilog ../examples/example1.v
+read_verilog reg1_nangate45.v
 link_design top
 $stadb_sdc"
 set stadb_restore "read_sta_db $stadb_file"

@@ -50,6 +50,12 @@ NetworkNameAdapter::nameEditCount(uint64_t &count) const
   return network_->nameEditCount(count);
 }
 
+bool
+NetworkNameAdapter::isLinked() const
+{
+  return network_ && network_->isLinked();
+}
+
 Instance *
 NetworkNameAdapter::topInstance() const
 {

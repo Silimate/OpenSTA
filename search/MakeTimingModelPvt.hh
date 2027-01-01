@@ -298,7 +298,7 @@ private:
   LibertyBuilder *lib_builder_;
   // Output driver table model template to model template.
   std::map<const TableTemplate*, TableTemplate*> template_map_;
-  int tbl_template_index_{1};
+  int tbl_template_index_ = 1;
   // Port loads and limits by the nets the ports are on.
   std::map<PortNets, float> port_load_caps_;
   std::map<std::pair<PortNets, bool>, PortLimits> port_limits_;

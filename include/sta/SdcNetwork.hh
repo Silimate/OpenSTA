@@ -44,6 +44,7 @@ public:
                    bool make_black_boxes,
                    Report *report) override;
   bool nameEditCount(uint64_t &count) const override;
+  bool isLinked() const override;
 
   std::string name(const Library *library) const override;
   ObjectId id(const Library *library) const override;
