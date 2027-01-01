@@ -870,19 +870,19 @@ LibertyWriter::timingTypeString(const TimingArcSet *arc_set)
     else
       return "setup_falling";
   }
-  else if (role == TimingRole::recovery()) {
-    const TimingArc *arc = arc_set->arcs()[0];
-    if (arc->fromEdge()->asRiseFall() == RiseFall::rise())
-      return "recovery_rising";
-    else
-      return "recovery_falling";
-  }
   else if (role == TimingRole::hold()) {
     const TimingArc *arc = arc_set->arcs()[0];
     if (arc->fromEdge()->asRiseFall() == RiseFall::rise())
       return "hold_rising";
     else
       return "hold_falling";
+  }
+  else if (role == TimingRole::recovery()) {
+    const TimingArc *arc = arc_set->arcs()[0];
+    if (arc->fromEdge()->asRiseFall() == RiseFall::rise())
+      return "recovery_rising";
+    else
+      return "recovery_falling";
   }
   else if (role == TimingRole::removal()) {
     const TimingArc *arc = arc_set->arcs()[0];

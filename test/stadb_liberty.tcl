@@ -40,7 +40,7 @@ report_power -digits 6}
 
 set ng_file [make_result_file "stadb_liberty.ng.stadb"]
 set ng_build {read_liberty ../examples/nangate45_slow.lib.gz
-read_verilog ../examples/example1.v
+read_verilog reg1_nangate45.v
 link_design top
 create_clock -name clk -period 10 {clk1 clk2 clk3}}
 stadb_run "$ng_build

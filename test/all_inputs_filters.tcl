@@ -1,7 +1,7 @@
 # SDC/Innovus all_inputs / all_outputs -clock / -edge_triggered.
 source helpers.tcl
 read_liberty ../examples/nangate45_slow.lib.gz
-read_verilog ../examples/example1.v
+read_verilog reg1_nangate45.v
 link_design top
 
 create_clock -name clk -period 10 {clk1 clk2 clk3}

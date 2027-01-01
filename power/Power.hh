@@ -24,7 +24,6 @@
 
 #pragma once
 
-#include <optional>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -240,12 +239,10 @@ protected:
 			       const Sequential &seq,
 			       LibertyPort *output,
 			       bool invert);
-  bool annotatedStateActivity(const Instance *reg,
-                              const LibertyCell *test_cell,
-                              const Sequential &seq,
-                              const LibertyPort *state,
-                              // Return value.
-                              PwrActivity &activity);
+  std::pair<PwrActivity, bool> annotatedStateActivity(const Instance *reg,
+                                                      const LibertyCell *test_cell,
+                                                      const Sequential &seq,
+                                                      const LibertyPort *state);
   void seedRegOutputActivities(const Instance *inst,
 			       BfsFwdIterator &bfs);
   void seedRegOutputActivities(const Instance *inst,
@@ -302,8 +299,10 @@ protected:
                         const Instance *inst);
   float evalBddDuty(DdNode *bdd,
                     const Instance *inst);
-  std::optional<float> varDuty(int var_index,
-                               const Instance *inst);
+  float varDuty(int var_index,
+                const Instance *inst);
+  float findPortDuty(const Instance *inst,
+                     const LibertyPort *port);
   void clearBddEval();
   DdNode *substituteOutputPorts(DdNode *bdd);
   void findUnannotatedPins(const Instance *inst,
@@ -338,20 +337,20 @@ private:
   PwrSeqActivityMap seq_activity_map_{100,
                                         SeqPinHash(network_),
                                         SeqPinEqual()};
-  bool activities_valid_{false};
+  bool activities_valid_ = false;
   Bdd bdd_;
   // Duty per regular BDD node, so a shared subgraph is walked once. One root evaluation only.
   std::unordered_map<DdNode*, float> bdd_duty_memo_;
-  // Duty per BDD variable, valid while the var map is; nullopt when its port has no pin.
-  std::unordered_map<int, std::optional<float>> var_duty_cache_;
+  // Duty per BDD variable, valid while the var map is.
+  std::unordered_map<int, float> var_duty_cache_;
   std::map<const Instance*, PowerResult, InstanceIdLess> instance_powers_{
       InstanceIdLess(network_)};
-  bool instance_powers_valid_{false};
+  bool instance_powers_valid_ = false;
 
   static constexpr int max_activity_passes_ = 50;
   std::unordered_map<const Pin*, float> launch_period_cache_;
-  bool convergence_warned_{false};
-  bool slew_limit_warned_{false};
+  bool convergence_warned_ = false;
+  bool slew_limit_warned_ = false;
 
   friend class PropActivityVisitor;
 };

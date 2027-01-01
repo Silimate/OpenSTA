@@ -86,7 +86,7 @@ protected:
   CellSet remove_cells_;
   gzFile stream_{nullptr};
   Network *network_;
-  int unconnected_net_index_{1};
+  int unconnected_net_index_ = 1;
 };
 
 void
@@ -131,7 +131,7 @@ VerilogWriter::writeModules()
   writeModule(network_->topInstance());
   for (const Instance *child : hier_childrenn)
     writeModule(child);
-  gzclose(stream_);
+  closeOutputFile(stream_, filename_);
 }
 
 InstanceSeq

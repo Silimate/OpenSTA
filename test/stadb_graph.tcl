@@ -4,9 +4,9 @@ source stadb_helpers.tcl
 
 set sdf_file [make_result_file "stadb_graph.sdf.stadb"]
 set sdf_build {read_liberty ../examples/nangate45_slow.lib.gz
-read_verilog ../examples/example1.v
+read_verilog reg1_nangate45.v
 link_design top
-read_sdf ../examples/example1.sdf
+read_sdf reg1_nangate45.sdf
 create_clock -name clk -period 10 {clk1 clk2 clk3}
 set_input_delay -clock clk 0 {in1 in2}}
 set sdf_dump {foreach pin {u1/A u1/Z r1/Q r2/Q r3/D} {

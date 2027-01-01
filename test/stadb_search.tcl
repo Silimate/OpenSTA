@@ -6,7 +6,7 @@ source stadb_helpers.tcl
 
 set search_file [make_result_file "stadb_search.stadb"]
 set search_build {read_liberty ../examples/nangate45_slow.lib.gz
-read_verilog ../examples/example1.v
+read_verilog reg1_nangate45.v
 link_design top
 create_clock -name clk -period 10 {clk1 clk2 clk3}
 set_input_delay -clock clk 0 {in1 in2}
@@ -31,7 +31,7 @@ stadb_check "search dump" $cold $warm
 
 set gen_file [make_result_file "stadb_search.gen.stadb"]
 set gen_out [stadb_run "read_liberty ../examples/nangate45_slow.lib.gz
-read_verilog ../examples/example1.v
+read_verilog reg1_nangate45.v
 link_design top
 create_clock -name clk -period 10 {clk1 clk2 clk3}
 create_generated_clock -name gclk -source clk1 -divide_by 2 \

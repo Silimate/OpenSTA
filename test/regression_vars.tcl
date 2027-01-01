@@ -147,14 +147,18 @@ record_public_tests {
   bidirect_pad_fanout
   case_insensitive_matching
   ccs_ceff1
-  ccs_ceff2
-  ccs_ceff3
   clock_delete_inst
   clock_gated_registers
   clock_path_edits
   clock_set_collections
   collections
   constraint_modes
+  ccs_ceff_pocv
+  ccs_ceff_report_dcalc
+  clk_skew_update1
+  clk_skew_update2
+  clk_skew_update3
+  cmd_file_line
   dcalc_cond_disabled_slew
   dcalc_incr_annotated_load_slew
   dcalc_incr_out_to_out_arc
@@ -171,6 +175,7 @@ record_public_tests {
   disable_timing_hier_pin_reload
   disconnect_load_delay
   disconnect_mcp_pin
+  dmp_two_pole_load_delay
   dmp_two_pole_reduce
   equiv_cells_ff_latch
   extras
@@ -186,11 +191,15 @@ record_public_tests {
   generated_clock_shared_pin
   get_cell_hierarchy
   get_cells_crash
+  fanin_empty_list
+  fanout_empty_list
+  get_cells_filter_liberty_cell
   get_filter
   get_is_buffer
   get_is_memory
   get_lib_pins_of_objects
   get_noargs
+  get_ports_bus_subscript
   get_property_arrival_first
   get_property_is_clock
   get_scenes
@@ -201,6 +210,7 @@ record_public_tests {
   get_property_flags
   include_error_line
   input_delay_hier_pin_edit
+  input_delay_hier_pin_stadb
   input_delay_ref_pin_rebuild
   inst_props
   levelize_loop_cut_move
@@ -212,6 +222,8 @@ record_public_tests {
   liberty_arcs_one2one_2
   liberty_backslash_eol
   liberty_ccsn
+  liberty_empty_complex_attr
+  liberty_empty_define
   liberty_float_as_str
   liberty_latch3
   latch_checks
@@ -222,9 +234,16 @@ record_public_tests {
   liberty_write_escaped_names
   liberty_retain
   liberty_retention_cell
+  liberty_write_recovery_removal
   make_concrete_parasitics_leak
   max_power_area
   multicycle_path_through_list
+  net_edit_delay1
+  net_edit_delay2
+  net_edit_delay3
+  net_edit_delay4
+  net_edit_delay5
+  net_edit_delay6
   noise_delay_settings
   non_seq_timing
   package_require
@@ -238,6 +257,7 @@ record_public_tests {
   port_delay_hier_pin
   power_calc_no_inv
   power_leakage_default
+  power_internal_when_flop
   power_network_changed
   power_json
   power_activity_cases
@@ -248,13 +268,17 @@ record_public_tests {
   power_default_activity2
   power_default_activity3
   power_delay_change
+  power_delete_clock
+  power_highest_instances
+  power_leakage_bus_when
+  power_leakage_statetable
   power_leakage_when_output
   power_seq_state_leakage
+  power_annotated_clock
   power_slew_limit
   power_annotated_leaf
   power_internal_when_default_output
   power_unannotated_output
-  power_highest_instances
   power_test_cell_port
   prima3
   prima10
@@ -262,6 +286,7 @@ record_public_tests {
   read_saif_null_instance
   read_sdc_gzip
   read_sdf_cond
+  read_sdf_period_no_check
   read_sdf_width
   read_spef_twice
   remove_input_delay
@@ -274,6 +299,7 @@ record_public_tests {
   reset_path
   sdc_compat
   sdc_escaped_clock_names
+  report_json_arc_type
   sdc_hpin_delete
   sdc_move_constraints
   sdc_move_hpin
@@ -281,6 +307,7 @@ record_public_tests {
   sdc_net_delete
   sdc_pin_delete
   sdc_strip_escaped_bus
+  sdc_write_gzip
   sdc_write_rise_fall_min_max
   sdf_incr_check1
   sdf_incr_check2
@@ -310,6 +337,7 @@ record_public_tests {
   stadb_property_inventory
   stadb_sdc
   stadb_sdc_inventory
+  stadb_sdf_period
   stadb_search
   suppress_msg
   swig_seq_double_free
@@ -339,8 +367,10 @@ record_public_tests {
   verilog_write_escape
   verilog_write_gzip
   write_instance_sdc
+  warn_proc_expand_args
   write_path_spice_arc_sense
   write_path_spice_async_set_reset
+  write_sdf_gzip
   write_sdf_width
   write_timing_model7
   write_timing_model8
@@ -354,6 +384,7 @@ record_public_tests {
   write_timing_model_shared_nets
   write_timing_model_port_bundle
   write_timing_model_port_bundle_scalar
+  writer_error_on_close
 }
 
 define_test_group fast [group_tests all]

@@ -510,8 +510,8 @@ protected:
   void clearNetDrvrPinMap();
 
   LibertyLibrary *default_liberty_{nullptr};
-  char divider_{'/'};
-  char escape_{'\\'};
+  char divider_ = '/';
+  char escape_ = '\\';
   NetDrvrPinsMap net_drvr_pin_map_;
 
   // Map of generated clock pins to their corresponding liberty cell

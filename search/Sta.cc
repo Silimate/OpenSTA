@@ -29,6 +29,7 @@
 #include <functional>
 #include <map>
 #include <string>
+#include <tuple>
 #include <utility>
 
 #include "ArcDelayCalc.hh"
@@ -865,7 +866,7 @@ Sta::readSdf(std::string_view filename,
   ensureGraph();
   bool success = sta::readSdf(filename, path, scene, unescaped_dividers,
                               incremental_only, cond_use, this);
-  search_->arrivalsInvalid();
+  arrivalsInvalid();
   return success;
 }
 
@@ -967,7 +968,7 @@ Sta::setTimingDerate(TimingDerateType type,
   sdc->setTimingDerate(type, clk_data, rf, early_late, derate);
   // Delay calculation results are still valid.
   // The search derates delays while finding arrival times.
-  search_->arrivalsInvalid();
+  arrivalsInvalid();
 }
 
 void
@@ -981,7 +982,7 @@ Sta::setTimingDerate(const Net *net,
   sdc->setTimingDerate(net, clk_data, rf, early_late, derate);
   // Delay calculation results are still valid.
   // The search derates delays while finding arrival times.
-  search_->arrivalsInvalid();
+  arrivalsInvalid();
 }
 
 void
@@ -996,7 +997,7 @@ Sta::setTimingDerate(const Instance *inst,
   sdc->setTimingDerate(inst, type, clk_data, rf, early_late, derate);
   // Delay calculation results are still valid.
   // The search derates delays while finding arrival times.
-  search_->arrivalsInvalid();
+  arrivalsInvalid();
 }
 
 void
@@ -1011,7 +1012,7 @@ Sta::setTimingDerate(const LibertyCell *cell,
   sdc->setTimingDerate(cell, type, clk_data, rf, early_late, derate);
   // Delay calculation results are still valid.
   // The search derates delays while finding arrival times.
-  search_->arrivalsInvalid();
+  arrivalsInvalid();
 }
 
 void
@@ -1020,7 +1021,7 @@ Sta::unsetTimingDerate(Sdc *sdc)
   sdc->unsetTimingDerate();
   // Delay calculation results are still valid.
   // The search derates delays while finding arrival times.
-  search_->arrivalsInvalid();
+  arrivalsInvalid();
 }
 
 void
@@ -1088,7 +1089,7 @@ Sta::setLatchBorrowLimit(const Clock *clk,
                          Sdc *sdc)
 {
   sdc->setLatchBorrowLimit(clk, limit);
-  search_->arrivalsInvalid();
+  arrivalsInvalid();
 }
 
 void
@@ -1276,7 +1277,7 @@ Sta::makeClock(std::string_view name,
 {
   mode->sdc()->makeClock(name, pins, add_to_pins, period, waveform, comment);
   update_genclks_ = true;
-  search_->arrivalsInvalid();
+  arrivalsInvalid();
   power_->activitiesInvalid();
   mode->clkNetwork()->clkPinsInvalid();
 }
@@ -1301,7 +1302,7 @@ Sta::makeGeneratedClock(std::string_view name,
                                   divide_by, multiply_by, duty_cycle, invert,
                                   combinational, edges, edge_shifts, comment);
   update_genclks_ = true;
-  search_->arrivalsInvalid();
+  arrivalsInvalid();
   power_->activitiesInvalid();
   mode->clkNetwork()->clkPinsInvalid();
 }
@@ -1311,8 +1312,9 @@ Sta::removeClock(Clock *clk,
                  Sdc *sdc)
 {
   sdc->removeClock(clk);
-  search_->arrivalsInvalid();
+  arrivalsInvalid();
   power_->activitiesInvalid();
+  sdc->mode()->clkNetwork()->clkPinsInvalid();
 }
 
 bool
@@ -1382,7 +1384,7 @@ Sta::clockSlewChanged(Clock *clk)
 {
   for (const Pin *pin : clk->pins())
     graph_delay_calc_->delayInvalid(pin);
-  search_->arrivalsInvalid();
+  arrivalsInvalid();
 }
 
 void
@@ -1394,7 +1396,7 @@ Sta::setClockLatency(Clock *clk,
                      Sdc *sdc)
 {
   sdc->setClockLatency(clk, pin, rf, min_max, delay);
-  search_->arrivalsInvalid();
+  arrivalsInvalid();
 }
 
 void
@@ -1403,7 +1405,7 @@ Sta::removeClockLatency(const Clock *clk,
                         Sdc *sdc)
 {
   sdc->removeClockLatency(clk, pin);
-  search_->arrivalsInvalid();
+  arrivalsInvalid();
 }
 
 void
@@ -1416,7 +1418,7 @@ Sta::setClockInsertion(const Clock *clk,
                        Sdc *sdc)
 {
   sdc->setClockInsertion(clk, pin, rf, min_max, early_late, delay);
-  search_->arrivalsInvalid();
+  arrivalsInvalid();
 }
 
 void
@@ -1425,7 +1427,7 @@ Sta::removeClockInsertion(const Clock *clk,
                           Sdc *sdc)
 {
   sdc->removeClockInsertion(clk, pin);
-  search_->arrivalsInvalid();
+  arrivalsInvalid();
 }
 
 void
@@ -1434,7 +1436,7 @@ Sta::setClockUncertainty(Clock *clk,
                          float uncertainty)
 {
   clk->setUncertainty(setup_hold, uncertainty);
-  search_->arrivalsInvalid();
+  arrivalsInvalid();
 }
 
 void
@@ -1442,7 +1444,7 @@ Sta::removeClockUncertainty(Clock *clk,
                             const SetupHoldAll *setup_hold)
 {
   clk->removeUncertainty(setup_hold);
-  search_->arrivalsInvalid();
+  arrivalsInvalid();
 }
 
 void
@@ -1452,7 +1454,7 @@ Sta::setClockUncertainty(Pin *pin,
                          Sdc *sdc)
 {
   sdc->setClockUncertainty(pin, setup_hold, uncertainty);
-  search_->arrivalsInvalid();
+  arrivalsInvalid();
 }
 
 void
@@ -1461,7 +1463,7 @@ Sta::removeClockUncertainty(Pin *pin,
                             Sdc *sdc)
 {
   sdc->removeClockUncertainty(pin, setup_hold);
-  search_->arrivalsInvalid();
+  arrivalsInvalid();
 }
 
 void
@@ -1475,7 +1477,7 @@ Sta::setClockUncertainty(Clock *from_clk,
 {
   sdc->setClockUncertainty(from_clk, from_rf, to_clk, to_rf, setup_hold,
                            uncertainty);
-  search_->arrivalsInvalid();
+  arrivalsInvalid();
 }
 
 void
@@ -1487,7 +1489,7 @@ Sta::removeClockUncertainty(Clock *from_clk,
                             Sdc *sdc)
 {
   sdc->removeClockUncertainty(from_clk, from_rf, to_clk, to_rf, setup_hold);
-  search_->arrivalsInvalid();
+  arrivalsInvalid();
 }
 
 ClockGroups *
@@ -1567,7 +1569,7 @@ Sta::setClockSense(PinSet *pins,
                    Sdc *sdc)
 {
   sdc->setClockSense(pins, clks, sense);
-  search_->arrivalsInvalid();
+  arrivalsInvalid();
 }
 
 ////////////////////////////////////////////////////////////////
@@ -1579,7 +1581,7 @@ Sta::setClockGatingCheck(const RiseFallBoth *rf,
                          Sdc *sdc)
 {
   sdc->setClockGatingCheck(rf, setup_hold, margin);
-  search_->arrivalsInvalid();
+  arrivalsInvalid();
 }
 
 void
@@ -1590,7 +1592,7 @@ Sta::setClockGatingCheck(Clock *clk,
                          Sdc *sdc)
 {
   sdc->setClockGatingCheck(clk, rf, setup_hold, margin);
-  search_->arrivalsInvalid();
+  arrivalsInvalid();
 }
 
 void
@@ -1602,7 +1604,7 @@ Sta::setClockGatingCheck(Instance *inst,
                          Sdc *sdc)
 {
   sdc->setClockGatingCheck(inst, rf, setup_hold, margin, active_value);
-  search_->arrivalsInvalid();
+  arrivalsInvalid();
 }
 
 void
@@ -1614,7 +1616,7 @@ Sta::setClockGatingCheck(Pin *pin,
                          Sdc *sdc)
 {
   sdc->setClockGatingCheck(pin, rf, setup_hold, margin, active_value);
-  search_->arrivalsInvalid();
+  arrivalsInvalid();
 }
 
 void
@@ -1652,7 +1654,7 @@ Sta::disable(Pin *pin,
 {
   sdc->disable(pin);
   graph_delay_calc_->delayInvalid(pin);
-  search_->arrivalsInvalid();
+  arrivalsInvalid();
 }
 
 void
@@ -1662,7 +1664,7 @@ Sta::removeDisable(Pin *pin,
   sdc->removeDisable(pin);
   disableAfter();
   graph_delay_calc_->delayInvalid(pin);
-  search_->arrivalsInvalid();
+  arrivalsInvalid();
 }
 
 void
@@ -1688,7 +1690,7 @@ Sta::disable(Instance *inst,
     }
     delete pin_iter;
   }
-  search_->arrivalsInvalid();
+  arrivalsInvalid();
 }
 
 void
@@ -1714,7 +1716,7 @@ Sta::removeDisable(Instance *inst,
     }
     delete pin_iter;
   }
-  search_->arrivalsInvalid();
+  arrivalsInvalid();
 }
 
 void
@@ -1916,13 +1918,9 @@ Sta::disabledConstantPins(Edge *edge,
   }
   else {
     const Instance *inst = network_->instance(to_pin);
-    bool is_disabled;
-    FuncExpr *disable_cond;
-    sim->isDisabledCond(edge, inst, is_disabled, disable_cond);
-    if (is_disabled)
+    if (FuncExpr *disable_cond = sim->isDisabledCond(edge, inst))
       exprConstantPins(disable_cond, inst, mode, pins);
-    sim->isDisabledMode(edge, inst, is_disabled, disable_cond);
-    if (is_disabled)
+    if (FuncExpr *disable_cond = sim->isDisabledMode(edge, inst))
       exprConstantPins(disable_cond, inst, mode, pins);
     if (hasDisabledArcs(edge, mode)) {
       LibertyPort *to_port = network_->libertyPort(to_pin);
@@ -2110,9 +2108,7 @@ void
 Sta::inputDelayInvalid(const Pin *pin)
 {
   // A hierarchical pin has no vertex; its delay is on the leaf loads.
-  PinSet leaf_pins(network_);
-  findLeafLoadPins(pin, network_, &leaf_pins);
-  for (const Pin *leaf_pin : leaf_pins)
+  for (const Pin *leaf_pin : findLeafLoadPins(pin, network_))
     search_->arrivalInvalid(leaf_pin);
 }
 
@@ -2155,7 +2151,7 @@ Sta::makeFalsePath(ExceptionFrom *from,
                    Sdc *sdc)
 {
   sdc->makeFalsePath(from, thrus, to, min_max, comment);
-  search_->arrivalsInvalid();
+  arrivalsInvalid();
 }
 
 void
@@ -2170,7 +2166,7 @@ Sta::makeMulticyclePath(ExceptionFrom *from,
 {
   sdc->makeMulticyclePath(from, thrus, to, min_max, use_end_clk, path_multiplier,
                           comment);
-  search_->arrivalsInvalid();
+  arrivalsInvalid();
 }
 
 void
@@ -2187,7 +2183,7 @@ Sta::makePathDelay(ExceptionFrom *from,
   sdc->makePathDelay(from, thrus, to, min_max, ignore_clk_latency, break_path, delay,
                      comment);
   search_->endpointsInvalid();
-  search_->arrivalsInvalid();
+  arrivalsInvalid();
 }
 
 void
@@ -2200,7 +2196,7 @@ Sta::makePathMargin(ExceptionFrom *from,
                     Sdc *sdc)
 {
   sdc->makePathMargin(from, thrus, to, min_max, margin, comment);
-  search_->arrivalsInvalid();
+  arrivalsInvalid();
 }
 
 void
@@ -2211,7 +2207,7 @@ Sta::resetPath(ExceptionFrom *from,
                Sdc *sdc)
 {
   sdc->resetPath(from, thrus, to, min_max);
-  search_->arrivalsInvalid();
+  arrivalsInvalid();
 }
 
 void
@@ -2224,7 +2220,7 @@ Sta::makeGroupPath(std::string_view name,
                    Sdc *sdc)
 {
   sdc->makeGroupPath(name, is_default, from, thrus, to, comment);
-  search_->arrivalsInvalid();
+  arrivalsInvalid();
 }
 
 bool
@@ -2420,7 +2416,7 @@ void
 Sta::setCrprEnabled(bool enabled)
 {
   if (enabled != variables_->crprEnabled())
-    search_->arrivalsInvalid();
+    arrivalsInvalid();
   variables_->setCrprEnabled(enabled);
 }
 
@@ -2435,7 +2431,7 @@ Sta::setCrprMode(CrprMode mode)
 {
   // Pessimism is only relevant for on_chip_variation analysis.
   if (variables_->crprEnabled() && variables_->crprMode() != mode)
-    search_->arrivalsInvalid();
+    arrivalsInvalid();
   variables_->setCrprMode(mode);
 }
 
@@ -2511,7 +2507,7 @@ Sta::setPocvQuantile(float quantile)
 {
   if (!fuzzyEqual(quantile, variables_->pocvQuantile())) {
     variables_->setPocvQuantile(quantile);
-    search_->arrivalsInvalid();
+    arrivalsInvalid();
     updateComponentsState();
   }
 }
@@ -2526,7 +2522,7 @@ void
 Sta::setPropagateGatedClockEnable(bool enable)
 {
   if (variables_->propagateGatedClockEnable() != enable)
-    search_->arrivalsInvalid();
+    arrivalsInvalid();
   variables_->setPropagateGatedClockEnable(enable);
 }
 
@@ -2587,7 +2583,7 @@ void
 Sta::setRecoveryRemovalChecksEnabled(bool enabled)
 {
   if (variables_->recoveryRemovalChecksEnabled() != enabled) {
-    search_->arrivalsInvalid();
+    arrivalsInvalid();
     variables_->setRecoveryRemovalChecksEnabled(enabled);
   }
 }
@@ -2602,7 +2598,7 @@ void
 Sta::setGatedClkChecksEnabled(bool enabled)
 {
   if (variables_->gatedClkChecksEnabled() != enabled) {
-    search_->arrivalsInvalid();
+    arrivalsInvalid();
     variables_->setGatedClkChecksEnabled(enabled);
   }
 }
@@ -2617,7 +2613,7 @@ void
 Sta::setLatchChecksEnabled(bool enabled)
 {
   if (variables_->latchChecksEnabled() != enabled) {
-    search_->arrivalsInvalid();
+    arrivalsInvalid();
     variables_->setLatchChecksEnabled(enabled);
   }
 }
@@ -2639,7 +2635,7 @@ Sta::setDynamicLoopBreaking(bool enable)
       else
         sdc->deleteLoopExceptions();
     }
-    search_->arrivalsInvalid();
+    arrivalsInvalid();
     variables_->setDynamicLoopBreaking(enable);
   }
 }
@@ -2655,7 +2651,7 @@ Sta::setUseDefaultArrivalClock(bool enable)
 {
   if (variables_->useDefaultArrivalClock() != enable) {
     variables_->setUseDefaultArrivalClock(enable);
-    search_->arrivalsInvalid();
+    arrivalsInvalid();
   }
 }
 
@@ -2681,7 +2677,7 @@ void
 Sta::setClkThruTristateEnabled(bool enable)
 {
   if (enable != variables_->clkThruTristateEnabled()) {
-    search_->arrivalsInvalid();
+    arrivalsInvalid();
     variables_->setClkThruTristateEnabled(enable);
   }
 }
@@ -3198,9 +3194,9 @@ Sta::reportPathVerbose(const Path *path)
 void
 Sta::updateTiming(bool full)
 {
-  searchPreamble();
   if (full)
-    search_->arrivalsInvalid();
+    arrivalsInvalid();
+  searchPreamble();
   search_->findAllArrivals();
 }
 
@@ -3229,6 +3225,9 @@ Sta::findWorstClkSkew(const SetupHold *setup_hold,
 void
 Sta::clkSkewPreamble()
 {
+  // Pending arrival updates invalidate clk skews.
+  if (!search_->arrivalsValid())
+    clk_skews_->clear();
   ensureClkArrivals();
   // The cached skews reference clock paths.
   if (search_->clkPathsChanged())
@@ -3272,6 +3271,7 @@ Sta::delaysInvalid() const
   graph_delay_calc_->delaysInvalid();
   search_->arrivalsInvalid();
   delay_noise_->noiseDelaysInvalid();
+  clk_skews_->clear();
 }
 
 void
@@ -3279,6 +3279,7 @@ Sta::arrivalsInvalid()
 {
   search_->arrivalsInvalid();
   delay_noise_->noiseDelaysInvalid();
+  clk_skews_->clear();
 }
 
 void
@@ -3780,7 +3781,7 @@ private:
   const Clock *clk_;
   bool include_port_paths_;
   StaState *sta_;
-  float min_period_{0.0};
+  float min_period_ = 0.0;
 };
 
 MinPeriodEndVisitor::MinPeriodEndVisitor(const Clock *clk,
@@ -3881,10 +3882,7 @@ Slack
 Sta::worstSlack(const MinMax *min_max)
 {
   searchPreamble();
-  Slack worst_slack;
-  Vertex *worst_vertex;
-  search_->worstSlack(min_max, worst_slack, worst_vertex);
-  return worst_slack;
+  return search_->worstSlack(min_max).first;
 }
 
 void
@@ -3894,7 +3892,7 @@ Sta::worstSlack(const MinMax *min_max,
                 Vertex *&worst_vertex)
 {
   searchPreamble();
-  search_->worstSlack(min_max, worst_slack, worst_vertex);
+  std::tie(worst_slack, worst_vertex) = search_->worstSlack(min_max);
 }
 
 void
@@ -3905,7 +3903,7 @@ Sta::worstSlack(const Scene *scene,
                 Vertex *&worst_vertex)
 {
   searchPreamble();
-  search_->worstSlack(scene, min_max, worst_slack, worst_vertex);
+  std::tie(worst_slack, worst_vertex) = search_->worstSlack(scene, min_max);
 }
 
 ////////////////////////////////////////////////////////////////
@@ -5176,7 +5174,7 @@ Sta::constraintsMoved()
   }
   update_genclks_ = true;
   delaysInvalid();
-  search_->arrivalsInvalid();
+  arrivalsInvalid();
   power_->activitiesInvalid();
 }
 
@@ -5270,8 +5268,7 @@ Sta::makeInstanceAfter(const Instance *inst)
         LibertyPort *lib_port = port_iter.next();
         Pin *pin = network_->findPin(inst, lib_port);
         if (pin) {
-          Vertex *vertex, *bidir_drvr_vertex;
-          graph_->makePinVertices(pin, vertex, bidir_drvr_vertex);
+          auto [vertex, bidir_drvr_vertex] = graph_->makePinVertices(pin);
           if (vertex)
             search_->endpointInvalid(vertex);
           if (bidir_drvr_vertex)
@@ -5290,8 +5287,7 @@ void
 Sta::makePortPinAfter(Pin *pin)
 {
   if (graph_) {
-    Vertex *vertex, *bidir_drvr_vertex;
-    graph_->makePinVertices(pin, vertex, bidir_drvr_vertex);
+    graph_->makePinVertices(pin);
     for (auto &[name, parasitics] : parasitics_name_map_)
       parasitics->ensureParasitics(pin);
   }
@@ -5479,8 +5475,7 @@ Sta::connectPinAfter(const Pin *pin)
       }
     }
     else {
-      Vertex *vertex, *bidir_drvr_vertex;
-      graph_->pinVertices(pin, vertex, bidir_drvr_vertex);
+      const auto [vertex, bidir_drvr_vertex] = graph_->vertices(pin);
       if (vertex) {
         search_->arrivalInvalid(vertex);
         search_->requiredInvalid(vertex);
@@ -5529,6 +5524,12 @@ Sta::connectDrvrPinAfter(Vertex *vertex)
     mode->sdc()->clkHpinDisablesChanged(pin);
     mode->clkNetwork()->connectPinAfter(pin);
   }
+  // The other drivers on the net share its load with the new driver.
+  const PinSet *drvrs = network_->drivers(pin);
+  if (drvrs) {
+    for (const Pin *drvr_pin : *drvrs)
+      graph_delay_calc_->delayInvalid(drvr_pin);
+  }
   graph_delay_calc_->delayInvalid(vertex);
   search_->requiredInvalid(vertex);
   search_->endpointInvalid(vertex);
@@ -5544,7 +5545,7 @@ Sta::connectLoadPinAfter(Vertex *vertex)
     Edge *edge = edge_iter.next();
     if (!edge->role()->isTimingCheck()) {
       Vertex *from_vertex = edge->from(graph_);
-      graph_delay_calc_->loadsChanged(from_vertex);
+      graph_delay_calc_->delayInvalid(from_vertex);
       search_->requiredInvalid(from_vertex);
       levelize_->relevelizeFrom(from_vertex);
       for (Mode *mode : modes_)
@@ -5653,7 +5654,7 @@ Sta::deleteEdge(Edge *edge)
     graph_delay_calc_->delayInvalid(to);
     if (edge->role()->isWire()) {
       Vertex *from = edge->from(graph_);
-      graph_delay_calc_->loadsChanged(from);
+      graph_delay_calc_->delayInvalid(from);
       search_->requiredInvalid(from);
     }
     levelize_->relevelizeFrom(to);
@@ -5696,7 +5697,7 @@ Sta::deleteNetBefore(const Net *net)
     exceptions_deleted |= mode->sdc()->deleteNetBefore(net);
   // Tags reference the deleted exceptions.
   if (exceptions_deleted)
-    search_->arrivalsInvalid();
+    arrivalsInvalid();
   for (auto [name, parasitics] : parasitics_name_map_)
     parasitics->deleteNetBefore(net);
   clk_skews_->clear();
@@ -5733,7 +5734,7 @@ Sta::deleteLeafInstanceBefore(const Instance *inst)
   }
   // Tags reference the deleted exceptions.
   if (exceptions_deleted)
-    search_->arrivalsInvalid();
+    arrivalsInvalid();
   clk_skews_->clear();
   power_->powerInvalid();
 }
@@ -5769,7 +5770,7 @@ Sta::deletePinBefore(const Pin *pin)
           Edge *edge = in_edge_iter.next();
           if (edge->role()->isWire()) {
             Vertex *from = edge->from(graph_);
-            graph_delay_calc_->loadsChanged(from);
+            graph_delay_calc_->delayInvalid(from);
             search_->requiredInvalid(from);
           }
           levelize_->deleteEdgeBefore(edge);
@@ -5849,7 +5850,7 @@ Sta::deletePinConstraintsBefore(const Pin *pin)
   // Tags on pins downstream from input delays reference the input delay,
   // and tags reference exceptions.
   if (port_delay_deleted || exceptions_deleted)
-    search_->arrivalsInvalid();
+    arrivalsInvalid();
   if (clk_deleted) {
     for (const Mode *mode : modes_)
       mode->clkNetwork()->clkPinsInvalid();

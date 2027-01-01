@@ -126,33 +126,33 @@ public:
 
 
 private:
-  bool crpr_enabled_{true};
+  bool crpr_enabled_ = true;
   CrprMode crpr_mode_{CrprMode::same_pin};
-  bool propagate_gated_clock_enable_{true};
-  bool preset_clr_arcs_enabled_{false};
-  bool cond_default_arcs_enabled_{true};
-  bool bidirect_inst_paths_enabled_{false};
-  bool recovery_removal_checks_enabled_{true};
-  bool gated_clk_checks_enabled_{true};
-  bool latch_checks_enabled_{true};
-  bool clk_thru_tristate_enabled_{false};
-  bool dynamic_loop_breaking_{false};
-  bool propagate_all_clks_{false};
-  bool use_default_arrival_clock_{false};
+  bool propagate_gated_clock_enable_ = true;
+  bool preset_clr_arcs_enabled_ = false;
+  bool cond_default_arcs_enabled_ = true;
+  bool bidirect_inst_paths_enabled_ = false;
+  bool recovery_removal_checks_enabled_ = true;
+  bool gated_clk_checks_enabled_ = true;
+  bool latch_checks_enabled_ = true;
+  bool clk_thru_tristate_enabled_ = false;
+  bool dynamic_loop_breaking_ = false;
+  bool propagate_all_clks_ = false;
+  bool use_default_arrival_clock_ = false;
   PocvMode pocv_mode_{PocvMode::scalar};
-  float pocv_quantile_{3.0};
+  float pocv_quantile_ = 3.0;
 
   // SILIMATE:
-  bool boolean_props_as_int_{true};
-  bool direction_props_short_{false};
-  bool liberty_line_debug_{false};
-  bool no_inv_delay_calc_{false};
-  bool no_inv_power_calc_{false};
-  bool strip_escaped_bus_{false};
-  bool enable_collections_{false};
-  bool case_insensitive_matching_{false};
-  bool pin_name_compatibility_{false};
-  bool sdc_name_folding_{true};
+  bool boolean_props_as_int_ = true;
+  bool direction_props_short_ = false;
+  bool liberty_line_debug_ = false;
+  bool no_inv_delay_calc_ = false;
+  bool no_inv_power_calc_ = false;
+  bool strip_escaped_bus_ = false;
+  bool enable_collections_ = false;
+  bool case_insensitive_matching_ = false;
+  bool pin_name_compatibility_ = false;
+  bool sdc_name_folding_ = true;
 };
 
 } // namespace sta

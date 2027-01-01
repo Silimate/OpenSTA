@@ -25,8 +25,10 @@
 #include "DbGraph.hh"
 
 #include <algorithm>
+#include <optional>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "DbCodec.hh"
@@ -321,11 +323,14 @@ DbGraphWriter::writeDelayState()
 void
 DbGraphWriter::writePeriodChecks()
 {
-  writer_.putU32(static_cast<uint32_t>(graph_->period_check_annotations_.size()));
-  for (const auto &[pin, periods] : graph_->period_check_annotations_) {
+  writer_.putU32(static_cast<uint32_t>(graph_->pin_period_annotations_.size()));
+  for (const auto &[pin, periods] : graph_->pin_period_annotations_) {
     writer_.putStr(network_->pathName(pin));
-    for (DcalcAPIndex ap = 0; ap < ap_count_; ap++)
-      writer_.putF32(periods[ap]);
+    for (const std::optional<float> &period : periods) {
+      writer_.putBool(period.has_value());
+      if (period)
+        writer_.putF32(*period);
+    }
   }
 }
 
@@ -550,10 +555,12 @@ DbGraphReader::readPeriodChecks()
   uint32_t count = reader_.getU32();
   for (uint32_t i = 0; i < count; i++) {
     const Pin *pin = getPin();
-    float *periods = new float[ap_count_];
-    for (DcalcAPIndex ap = 0; ap < ap_count_; ap++)
-      periods[ap] = reader_.getF32();
-    graph_->period_check_annotations_[pin] = periods;
+    std::vector<std::optional<float>> periods(ap_count_);
+    for (std::optional<float> &period : periods) {
+      if (reader_.getBool())
+        period = reader_.getF32();
+    }
+    graph_->pin_period_annotations_[pin] = std::move(periods);
   }
 }
 

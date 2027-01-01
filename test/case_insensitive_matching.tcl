@@ -2,7 +2,7 @@
 # The design uses lower case object names (ports clk1/in1, instances r1/u1,
 # nets r1q, ...) so upper case patterns only match when the variable is on.
 read_liberty ../examples/nangate45_typ.lib.gz
-read_verilog ../examples/example1.v
+read_verilog reg1_nangate45.v
 link_design top
 create_clock -name core_clk -period 1 {clk1 clk2 clk3}
 

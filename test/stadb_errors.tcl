@@ -15,7 +15,7 @@ if { [catch { read_sta_db $junk } msg] } {
 }
 
 read_liberty ../examples/nangate45_slow.lib.gz
-read_verilog ../examples/example1.v
+read_verilog reg1_nangate45.v
 link_design top
 create_clock -name clk -period 10 {clk1 clk2 clk3}
 sta::find_timing -full_update
@@ -61,7 +61,7 @@ set stream [open $pocv "w"]
 puts $stream "stale"
 close $stream
 set pocv_out [stadb_run "read_liberty ../examples/nangate45_slow.lib.gz
-read_verilog ../examples/example1.v
+read_verilog reg1_nangate45.v
 link_design top
 create_clock -name clk -period 10 {clk1 clk2 clk3}
 sta::find_timing -full_update

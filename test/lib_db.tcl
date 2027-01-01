@@ -22,7 +22,7 @@ stadb_check "lib_db liberty only" $cold_l $warm_l
 # Dump one library after the design is linked and timed.
 set sta_file [make_result_file "lib_db.linked.libdb"]
 set sta_build {read_liberty ../examples/nangate45_slow.lib.gz
-read_verilog ../examples/example1.v
+read_verilog reg1_nangate45.v
 link_design top
 create_clock -name clk -period 10 {clk1 clk2 clk3}}
 stadb_run "$sta_build
@@ -32,7 +32,7 @@ set report {report_checks -digits 4 -path_delay min_max}
 set cold_s [stadb_run "$sta_build
 $report" libdb_sc]
 set warm_s [stadb_run "read_lib_db $sta_file
-read_verilog ../examples/example1.v
+read_verilog reg1_nangate45.v
 link_design top
 create_clock -name clk -period 10 {clk1 clk2 clk3}
 $report" libdb_sr]

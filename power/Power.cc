@@ -644,7 +644,7 @@ private:
 
   static constexpr float change_tolerance_ = .01;
   InstanceSet visited_regs_;
-  float max_change_{0.0};
+  float max_change_ = 0.0;
   const Pin *max_change_pin_{nullptr};
   const Pin *slew_limited_pin_{nullptr};
   BfsFwdIterator *bfs_;
@@ -694,6 +694,12 @@ PropActivityVisitor::visit(Vertex *vertex)
     PwrActivity activity = power_->userActivity(pin);
     changed = setActivityCheck(pin, activity);
   }
+  else if (mode_->sdc()->isLeafPinNonGeneratedClock(pin)) {
+    // Start propagation here with the declared waveform instead of the
+    // activity of the driving logic.
+    PwrActivity activity = power_->findActivity(pin);
+    changed = setActivityCheck(pin, activity);
+  }
   else {
     if (network_->isLoad(pin)) {
       VertexInEdgeIterator edge_iter(vertex, graph_);
@@ -702,9 +708,10 @@ PropActivityVisitor::visit(Vertex *vertex)
         if (edge->isWire()) {
           Vertex *from_vertex = edge->from(graph_);
           const Pin *from_pin = from_vertex->pin();
-          PwrActivity &from_activity = power_->activity(from_pin);
-          PwrActivity to_activity(from_activity.density(), from_activity.duty(),
-                                  PwrActivityOrigin::propagated);
+          const PwrActivity &from_activity = power_->activity(from_pin);
+          PwrActivityOrigin origin = from_activity.origin() == PwrActivityOrigin::clock
+            ? PwrActivityOrigin::clock : PwrActivityOrigin::propagated;
+          PwrActivity to_activity(from_activity.density(), from_activity.duty(), origin);
           changed = setActivityCheck(pin, to_activity);
         }
       }
@@ -1027,11 +1034,9 @@ Power::evalBddDuty(DdNode *bdd,
       float duty0 = evalBddDuty(Cudd_E(bdd), inst);
       float duty1 = evalBddDuty(Cudd_T(bdd), inst);
       int var_index = Cudd_ReadPerm(bdd_.cuddMgr(), Cudd_NodeReadIndex(bdd));
-      std::optional<float> var_duty = varDuty(var_index, inst);
-      if (!var_duty)
-        return 0.0;
-      memo = bdd_duty_memo_.emplace(node, duty0 * (1.0 - *var_duty)
-                                          + duty1 * *var_duty).first;
+      float var_duty = varDuty(var_index, inst);
+      memo = bdd_duty_memo_.emplace(node, duty0 * (1.0 - var_duty)
+                                          + duty1 * var_duty).first;
     }
     return Cudd_IsComplement(bdd) ? 1.0 - memo->second : memo->second;
   }
@@ -1039,7 +1044,7 @@ Power::evalBddDuty(DdNode *bdd,
 }
 
 // Duty of a BDD variable, cached because resolving its port looks it up by name.
-std::optional<float>
+float
 Power::varDuty(int var_index,
                const Instance *inst)
 {
@@ -1049,7 +1054,7 @@ Power::varDuty(int var_index,
 
   const LibertyPort *port = bdd_.varIndexPort(var_index);
   // An internal ff node's stored state, else what a sequential output reflects, else the net.
-  std::optional<float> var_duty;
+  float var_duty;
   if (port->direction()->isInternal())
     var_duty = findSeqActivity(inst, const_cast<LibertyPort *>(port)).duty();
   else {
@@ -1060,14 +1065,29 @@ Power::varDuty(int var_index,
       float seq_duty = findSeqActivity(inst, seq_port).duty();
       var_duty = invert ? 1.0 - seq_duty : seq_duty;
     }
-    else {
-      const Pin *pin = findLinkPin(inst, port);
-      if (pin)
-        var_duty = findActivity(pin).duty();
-    }
+    else
+      var_duty = findPortDuty(inst, port);
   }
   var_duty_cache_[var_index] = var_duty;
   return var_duty;
+}
+
+float
+Power::findPortDuty(const Instance *inst,
+                    const LibertyPort *port)
+{
+  if (port->hasMembers()) {
+    // Average the duties of the bus bits.
+    float duty = 0.0;
+    LibertyPortMemberIterator bit_iter(port);
+    while (bit_iter.hasNext())
+      duty += findPortDuty(inst, bit_iter.next());
+    return duty / port->size();
+  }
+  else {
+    const Pin *pin = findLinkPin(inst, port);
+    return pin ? findActivity(pin).duty() : 0.0;
+  }
 }
 
 // Evaluate a BDD from its root. CUDD reuses freed node addresses, so the memo stops here.
@@ -1476,8 +1496,9 @@ Power::seedRegOutputActivities(const Instance *reg,
                                bool invert)
 {
   const Pin *out_pin = network_->findPin(reg, output);
-  PwrActivity annotated_activity;
-  if (annotatedStateActivity(reg, test_cell, seq, output, annotated_activity))
+  auto [annotated_activity, annotated] = annotatedStateActivity(reg, test_cell,
+                                                                seq, output);
+  if (annotated)
     setSeqActivity(reg, output, annotated_activity);
   else if (!hasUserActivity(out_pin)) {
     PwrActivity in_activity = evalActivity(seq.data(), reg);
@@ -1519,55 +1540,54 @@ Power::seedRegOutputActivities(const Instance *reg,
 // Activity of state from an annotated output pin whose function is a
 // state of seq or its complement (Q = IQ, QN = !IQ). A pin whose function
 // is seq.output() is preferred so IQ and IQN use the same pin.
-bool
+// Returns the activity and true if there is an annotated pin.
+std::pair<PwrActivity, bool>
 Power::annotatedStateActivity(const Instance *reg,
                               const LibertyCell *test_cell,
                               const Sequential &seq,
-                              const LibertyPort *state,
-                              // Return value.
-                              PwrActivity &activity)
+                              const LibertyPort *state)
 {
-  if (state == nullptr || user_activity_map_.empty())
-    return false;
+  PwrActivity activity;
   const Pin *state_pin = nullptr;
   bool state_invert = false;
-  InstancePinIterator *pin_iter = network_->pinIterator(reg);
-  while (pin_iter->hasNext()) {
-    const Pin *pin = pin_iter->next();
-    LibertyPort *port = network_->libertyPort(pin);
-    if (port && port->direction()->isAnyOutput() && hasUserActivity(pin)) {
-      if (test_cell)
-        port = test_cell->findLibertyPort(port->name());
-      FuncExpr *func = port ? port->function() : nullptr;
-      bool invert = false;
-      while (func && func->op() == FuncExpr::Op::not_) {
-        invert = !invert;
-        func = func->left();
-      }
-      if (func
-          && func->op() == FuncExpr::Op::port
-          && (func->port() == seq.output()
-              || func->port() == seq.outputInv())) {
-        bool is_output = !invert && func->port() == seq.output();
-        if (func->port() != state)
+  if (state && !user_activity_map_.empty()) {
+    InstancePinIterator *pin_iter = network_->pinIterator(reg);
+    while (pin_iter->hasNext()) {
+      const Pin *pin = pin_iter->next();
+      LibertyPort *port = network_->libertyPort(pin);
+      if (port && port->direction()->isAnyOutput() && hasUserActivity(pin)) {
+        if (test_cell)
+          port = test_cell->findLibertyPort(port->name());
+        FuncExpr *func = port ? port->function() : nullptr;
+        bool invert = false;
+        while (func && func->op() == FuncExpr::Op::not_) {
           invert = !invert;
-        if (state_pin == nullptr || is_output) {
-          state_pin = pin;
-          state_invert = invert;
+          func = func->left();
         }
-        if (is_output)
-          break;
+        if (func
+            && func->op() == FuncExpr::Op::port
+            && (func->port() == seq.output()
+                || func->port() == seq.outputInv())) {
+          bool is_output = !invert && func->port() == seq.output();
+          if (func->port() != state)
+            invert = !invert;
+          if (state_pin == nullptr || is_output) {
+            state_pin = pin;
+            state_invert = invert;
+          }
+          if (is_output)
+            break;
+        }
       }
     }
+    delete pin_iter;
   }
-  delete pin_iter;
   if (state_pin) {
     const PwrActivity &pin_activity = userActivity(state_pin);
     float duty = state_invert ? 1.0 - pin_activity.duty() : pin_activity.duty();
     activity.set(pin_activity.density(), duty, PwrActivityOrigin::propagated);
-    return true;
   }
-  return false;
+  return {activity, state_pin != nullptr};
 }
 
 // For a next_state that refers to the register's own state, each active
@@ -1977,8 +1997,11 @@ Power::findOutputInternalPower(const LibertyPort *to_port,
       FuncExpr *when = pwr->when();
       LibertyPort *related_pg_pin = pwr->relatedPgPin();
       auto whens = related_whens.find({from_scene_port, related_pg_pin});
-      const auto &edge_whens = whens != related_whens.end() ? whens->second : empty_whens;
-      bool shared_duty = when || edge_whens[0] == edge_whens[1];
+      const auto &edge_whens = whens != related_whens.end()
+        ? whens->second
+        : empty_whens;
+      bool shared_duty = when
+        || edge_whens[RiseFall::riseIndex()] == edge_whens[RiseFall::fallIndex()];
       auto &duty_sums = pg_duty_sums[related_pg_pin];
       const RiseFall *prev_rf = nullptr;
       for (const RiseFall *rf : RiseFall::range()) {
@@ -2250,13 +2273,13 @@ Power::whenBdd(FuncExpr *when,
 class LeakageSummary
 {
 public:
-  bool cond_exists{false};
-  float cond_leakage{0.0};
-  float cond_duty_sum{0.0};
-  bool cond_true_exists{false};
-  float cond_true_leakage{0.0};
-  bool uncond_exists{false};
-  float uncond_leakage{0.0};
+  bool cond_exists = false;
+  float cond_leakage = 0.0;
+  float cond_duty_sum = 0.0;
+  bool cond_true_exists = false;
+  float cond_true_leakage = 0.0;
+  bool uncond_exists = false;
+  float uncond_leakage = 0.0;
 };
 
 void
@@ -2376,19 +2399,15 @@ Power::findActivity(const Pin *pin)
     PwrActivity *activity = findKeyValuePtr(activity_map_, pin);
     if (activity && activity->origin() != PwrActivityOrigin::unknown)
       return *activity;
+    PwrActivity *annotated = findKeyValuePtr(user_activity_map_, pin);
+    if (annotated
+        && (annotated->origin() == PwrActivityOrigin::vcd
+            || annotated->origin() == PwrActivityOrigin::saif))
+      return *annotated;
     const Clock *clk = findClk(pin);
     if (clk) {
-      // The SDC assumes the clock runs ungated
-      float density = 2.0 / clk->period();
       float duty = clockDuty(clk);
-      const auto measured = user_activity_map_.find(pin);
-      // A waveform that measured the pin sets its rate and duty
-      if (measured != user_activity_map_.end()
-          && measuredActivity(measured->second)) {
-        duty = measured->second.duty();
-        density = measured->second.density();
-      }
-      return PwrActivity(density, duty, PwrActivityOrigin::clock);
+      return PwrActivity(2.0 / clk->period(), duty, PwrActivityOrigin::clock);
     }
     else
       return PwrActivity();

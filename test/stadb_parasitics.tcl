@@ -5,9 +5,9 @@ source stadb_helpers.tcl
 
 set spef_file [make_result_file "stadb_parasitics.stadb"]
 set spef_build {read_liberty ../examples/nangate45_slow.lib.gz
-read_verilog ../examples/example1.v
+read_verilog reg1_nangate45.v
 link_design top
-read_spef ../examples/example1.dspef
+read_spef reg1_nangate45.dspef
 create_clock -name clk -period 10 {clk1 clk2 clk3}
 set_input_delay -clock clk 0 {in1 in2}}
 set anno {report_parasitic_annotation}

@@ -24,15 +24,16 @@
 
 #include "StaMain.hh"
 
+#include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <string_view>
-#include <tcl.h>
-#include <cstdlib>
 #include <sys/stat.h>
+#include <tcl.h>
 
 #include "Machine.hh"
-#include "StringUtil.hh"
 #include "Sta.hh"
+#include "StringUtil.hh"
 
 namespace sta {
 
@@ -98,21 +99,19 @@ sourceTclFile(const char *filename,
               bool verbose,
               Tcl_Interp *interp)
 {
-  // Build the command as a list so the file name stays one word even
-  // when it contains spaces, braces or other Tcl syntax.
-  Tcl_Obj *words[] = {
-    Tcl_NewStringObj("sta::include_file", -1),
-    Tcl_NewStringObj(filename, -1),
-    Tcl_NewStringObj(echo ? "1" : "0", -1),
-    Tcl_NewStringObj(verbose ? "1" : "0", -1)
-  };
-  Tcl_Obj *cmd = Tcl_NewListObj(4, words);
+  Tcl_Obj *cmd_words[] = {Tcl_NewStringObj("sta::include_file", -1),
+                          Tcl_NewStringObj(filename, -1),
+                          Tcl_NewBooleanObj(echo),
+                          Tcl_NewBooleanObj(verbose)};
+  Tcl_Obj *cmd = Tcl_NewListObj(4, cmd_words);
   Tcl_IncrRefCount(cmd);
   int code = Tcl_EvalObjEx(interp, cmd, 0);
   Tcl_DecrRefCount(cmd);
   const char *result = Tcl_GetStringResult(interp);
-  if (result[0] != '\0')
+  if (result[0] != '\0') {
     printf("%s\n", result);
+    fflush(stdout);
+  }
   return code;
 }
 
